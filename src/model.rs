@@ -121,6 +121,10 @@ pub enum ObjectKind {
         crop_y: f32,
         #[serde(default)]
         transform: Option<ImageTransform>,
+        #[serde(default)]
+        stroke: Option<[u8; 3]>,
+        #[serde(default = "default_stroke_width")]
+        stroke_width: f32,
     },
     Text {
         text: String,
@@ -224,6 +228,14 @@ pub struct EmbeddedFont {
     pub italic: bool,
     #[serde(with = "embedded_font_bytes")]
     pub bytes: std::sync::Arc<[u8]>,
+    /// True only for font files explicitly imported by the user. System faces
+    /// embedded automatically for portable use have false and stay out of the
+    /// Imported fonts media list.
+    #[serde(default = "default_font_imported")]
+    pub imported: bool,
+}
+fn default_font_imported() -> bool {
+    true
 }
 impl TextFont {
     pub const ALL: [Self; 8] = [
@@ -449,6 +461,7 @@ impl Document {
                         crop_x,
                         crop_y,
                         transform,
+                        stroke_width,
                         ..
                     } => {
                         if !asset_ids.contains(&asset_id) {
@@ -469,6 +482,9 @@ impl Document {
                             {
                                 return Err("Image transform must be finite and nonsingular".into());
                             }
+                        }
+                        if !stroke_width.is_finite() || stroke_width < 0. {
+                            return Err("Image frame stroke width must be finite and nonnegative".into());
                         }
                     }
                     ObjectKind::Text { size, rotation, box_style, .. }

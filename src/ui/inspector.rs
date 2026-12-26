@@ -107,7 +107,6 @@ impl ZineApp {
                 self.arrange_controls(ui);
                 return;
             }
-            if matches!(original.kind,ObjectKind::Text{..}) { self.text_style_controls(ui,false); ui.separator(); }
             let image=self.selected_image();
             if let Some(mut geometry)=image.as_ref().map(|(_,_,g)|*g).or_else(||zine::typography::text_geometry(&original)) {
                 ui.strong(if self.crop.is_some(){"Crop frame"}else{"Transform"});
@@ -124,6 +123,10 @@ impl ZineApp {
                 }
             }
             if self.arrange_controls(ui){return;}
+            if matches!(original.kind,ObjectKind::Text{..}) {
+                self.text_style_controls(ui,false);
+                ui.separator();
+            }
             if let Some((_,asset,mut geometry))=self.selected_image() {
                 ui.separator(); ui.horizontal(|ui|{
                     if let Some(texture)=self.thumbnail(ctx,asset.id){ui.add(egui::Image::new(&texture).fit_to_exact_size(egui::vec2(54.,60.)));}
@@ -139,6 +142,11 @@ impl ZineApp {
                 ui.separator();
                 if zine::vector::is_svg(std::path::Path::new(&asset.path)){ui.strong("Vector source");ui.label("SVG artwork scales independently of print resolution.");}
                 else{ui.strong("Resolution");let ppi=geometry.effective_ppi(&asset);ui.label(format!("{ppi:.0} ppi · {}",if ppi>=300.{"Good for print"}else{"Below 300 ppi"}));}
+                ui.separator();
+                ui.strong("Appearance");
+                if let ObjectKind::Image { stroke, stroke_width, .. } = &mut self.doc.pages[self.page].objects[index].kind {
+                    appearance_controls(ui, &mut self.colors, original.id, None, stroke, stroke_width);
+                }
             }else{
                 let is_continuation=self.doc.pages.iter().flat_map(|p|&p.objects).any(|o|matches!(o.kind,ObjectKind::Text{next_frame:Some(next),..} if next==original.id));
                 let object=&mut self.doc.pages[self.page].objects[index];
@@ -198,16 +206,6 @@ impl ZineApp {
                 }
             }
         });
-        ui.horizontal(|ui| {
-            if ui.button("Duplicate").clicked() {
-                self.duplicate_selection();
-                removed = true;
-            }
-            if ui.button("Delete").clicked() {
-                self.delete_selection();
-                removed = true;
-            }
-        });
         let ids = self.selected_ids();
         let grouped = ids.len() > 1
             && self.doc.pages[self.page]
@@ -223,20 +221,30 @@ impl ZineApp {
                                 .find(|o| Some(o.id) == self.selected)
                                 .and_then(|o| o.group_id)
                 });
-        if ui
-            .add_enabled(
-                ids.len() > 1,
-                egui::Button::new(if grouped { "Ungroup" } else { "Group" }),
-            )
-            .clicked()
-        {
-            if grouped {
-                self.ungroup_selection();
-            } else {
-                self.group_selection();
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(
+                    ids.len() > 1,
+                    egui::Button::new(if grouped { "Ungroup" } else { "Group" }),
+                )
+                .clicked()
+            {
+                if grouped {
+                    self.ungroup_selection();
+                } else {
+                    self.group_selection();
+                }
+                removed = true;
             }
-            removed = true;
-        }
+            if ui.button("Duplicate").clicked() {
+                self.duplicate_selection();
+                removed = true;
+            }
+            if ui.button("Delete").clicked() {
+                self.delete_selection();
+                removed = true;
+            }
+        });
         removed
     }
 }

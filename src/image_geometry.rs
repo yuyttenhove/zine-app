@@ -239,6 +239,8 @@ mod tests {
                 crop_x: 0.25,
                 crop_y: 0.5,
                 transform: None,
+                stroke: None,
+                stroke_width: 0.3,
             },
         }
     }

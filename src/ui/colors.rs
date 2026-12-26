@@ -54,7 +54,11 @@ impl ColorControls {
                             colors.push(color);
                         }
                     }
-                    _ => {}
+                    ObjectKind::Image { stroke, .. } => {
+                        if let Some(color) = stroke {
+                            colors.push(color);
+                        }
+                    }
                 }
             }
         }
@@ -302,7 +306,8 @@ impl ZineApp {
                             }
                             (
                                 ObjectKind::Rectangle { stroke, .. }
-                                | ObjectKind::Shape { stroke, .. },
+                                | ObjectKind::Shape { stroke, .. }
+                                | ObjectKind::Image { stroke, .. },
                                 Target::Stroke(_),
                             ) => *stroke = Some(color),
                             _ => {}

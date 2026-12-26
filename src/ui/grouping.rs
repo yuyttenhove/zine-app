@@ -1161,6 +1161,8 @@ mod transform_tests {
                 crop_x: 0.3,
                 crop_y: 0.6,
                 transform: None,
+                stroke: None,
+                stroke_width: 0.3,
             },
             ObjectKind::Text {
                 text: "Styled text scales with its frame".into(),

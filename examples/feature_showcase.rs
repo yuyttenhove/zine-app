@@ -145,6 +145,8 @@ fn image(doc: &mut Document, page: usize, rect: [f32; 4], asset: u64, angle: f32
             crop_x: 0.5,
             crop_y: 0.5,
             transform: None,
+            stroke: None,
+            stroke_width: 0.3,
         },
     };
     let source = doc.assets.iter().find(|a| a.id == asset).unwrap();

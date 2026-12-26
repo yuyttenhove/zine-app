@@ -38,6 +38,8 @@ fn fixture(fit: ImageFit) -> (egui::Context, ZineApp) {
             crop_x: 0.5,
             crop_y: 0.5,
             transform: None,
+            stroke: None,
+            stroke_width: 0.3,
         },
     });
     app.page = 0;

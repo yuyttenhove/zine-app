@@ -339,7 +339,11 @@ impl ZineApp {
                 self.doc.assets.push(asset);
             }
             for font in fonts {
-                if !self.doc.fonts.iter().any(|existing| existing.id == font.id) {
+                if let Some(existing) = self.doc.fonts.iter_mut().find(|f| f.id == font.id) {
+                    if font.imported {
+                        existing.imported = true;
+                    }
+                } else {
                     let name = font.family.clone();
                     self.doc.fonts.push(font);
                     if let Err(error) = self.doc.validate() {
@@ -944,14 +948,32 @@ impl ZineApp {
         let Some(asset) = self.doc.assets.iter().find(|a| a.id == id).cloned() else {
             return;
         };
-        let kind = ObjectKind::Image {
+        let mut kind = ObjectKind::Image {
             asset_id: id,
             fit: ImageFit::Fill,
             crop_x: 0.5,
             crop_y: 0.5,
             transform: None,
+            stroke: None,
+            stroke_width: 0.3,
         };
         if let Some((index, _, mut geometry)) = self.selected_image() {
+            if let ObjectKind::Image {
+                stroke,
+                stroke_width,
+                ..
+            } = self.doc.pages[self.page].objects[index].kind
+            {
+                if let ObjectKind::Image {
+                    stroke: next_stroke,
+                    stroke_width: next_width,
+                    ..
+                } = &mut kind
+                {
+                    *next_stroke = stroke;
+                    *next_width = stroke_width;
+                }
+            }
             geometry.reset_fit(&asset, ImageFit::Fill);
             let object = &mut self.doc.pages[self.page].objects[index];
             object.kind = kind;
@@ -1142,6 +1164,7 @@ impl eframe::App for ZineApp {
         if shortcuts.5 && !ctx.wants_keyboard_input() {
             self.delete_selection();
         }
+        self.nudge_selection_with_keys(ctx);
         let dropped = ctx.input(|i| i.raw.dropped_files.clone());
         if !dropped.is_empty() {
             self.start_media_import(media_import::Input::Dropped(dropped));

@@ -160,6 +160,8 @@ fn photo(doc: &mut Document, page: usize, asset: u64, x: f32, y: f32, w: f32, h:
             crop_x: crop,
             crop_y: 0.5,
             transform: None,
+            stroke: None,
+            stroke_width: 0.3,
         },
     );
 }

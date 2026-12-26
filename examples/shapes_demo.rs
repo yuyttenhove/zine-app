@@ -61,6 +61,8 @@ fn main() -> Result<(), String> {
             crop_x: 0.5,
             crop_y: 0.5,
             transform: None,
+            stroke: None,
+            stroke_width: 0.3,
         },
     };
     let mut geometry = ImageGeometry::resolve(&photo, &doc.assets[0]).unwrap();

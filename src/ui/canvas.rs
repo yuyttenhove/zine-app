@@ -747,18 +747,32 @@ impl ZineApp {
                     ),
                 );
                 match object.kind {
-                    ObjectKind::Image { asset_id, .. } => {
+                    ObjectKind::Image {
+                        asset_id,
+                        stroke,
+                        stroke_width,
+                        ..
+                    } => {
                         if let Some(texture) = handles.get(&asset_id) {
                             if let Some(a) = self.doc.assets.iter().find(|a| a.id == asset_id) {
                                 if let Some(g) = ImageGeometry::resolve(object, a) {
+                                    let scale = pr.width() / self.doc.settings.width;
                                     super::objects::paint_image(
                                         &p,
                                         texture,
                                         &g,
                                         pr,
-                                        pr.width() / self.doc.settings.width,
+                                        scale,
                                         true,
                                         Color32::WHITE,
+                                    );
+                                    super::objects::paint_image_stroke(
+                                        &p,
+                                        &g,
+                                        pr,
+                                        scale,
+                                        stroke,
+                                        stroke_width,
                                     );
                                 }
                             }
