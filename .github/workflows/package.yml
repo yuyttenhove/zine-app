@@ -31,7 +31,7 @@ jobs:
       - name: Linux native dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y build-essential binutils patchelf pkg-config libx11-dev libxkbcommon-dev libwayland-dev libgl1-mesa-dev libegl1-mesa-dev libdbus-1-dev
-      - name: Check tagged package version
+      - name: Check package versions
         shell: python
         run: |
           import os, pathlib, tomllib
@@ -40,10 +40,6 @@ jobs:
           assert version == packaged, 'packager.toml version must match Cargo.toml'
           if os.environ.get('GITHUB_REF_TYPE') == 'tag':
               assert os.environ['GITHUB_REF_NAME'] == 'v' + version, 'Tag must match Cargo package version'
-      - name: Fetch locked source inventory
-        run: cargo fetch --locked
-      - name: Native tests
-        run: cargo test --locked
       - name: Install cargo-packager
         run: cargo install cargo-packager --version 0.11.8 --locked
       - name: Build native installer

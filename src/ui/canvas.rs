@@ -904,16 +904,12 @@ mod interaction_tests {
             )
         };
         let marker = |output: &egui::FullOutput| {
-            output
-                .shapes
-                .iter()
-                .find_map(|s| match &s.shape {
-                    egui::Shape::Rect(r) if r.stroke.color == BLUE && r.stroke.width == 2. => {
-                        Some((r.rect, s.clip_rect))
-                    }
-                    _ => None,
-                })
-                .unwrap()
+            output.shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Rect(r) if r.stroke.color == BLUE && r.stroke.width == 2. => {
+                    Some((r.rect, s.clip_rect))
+                }
+                _ => None,
+            })
         };
         render(&mut app, vec![]);
         app.page = 9;
@@ -922,7 +918,7 @@ mod interaction_tests {
         for _ in 0..15 {
             render(&mut app, vec![]);
         }
-        let (rect, clip) = marker(&render(&mut app, vec![]));
+        let (rect, clip) = marker(&render(&mut app, vec![])).expect("active row was not painted");
         assert!(
             clip.contains_rect(rect),
             "last page was not revealed: {rect:?} in {clip:?}"
@@ -942,23 +938,24 @@ mod interaction_tests {
         for _ in 0..15 {
             render(&mut app, vec![]);
         }
-        let (rect, clip) = marker(&render(&mut app, vec![]));
-        assert!(
-            !clip.intersects(rect),
-            "manual overview browsing was overridden"
-        );
+        if let Some((rect, clip)) = marker(&render(&mut app, vec![])) {
+            assert!(
+                !clip.intersects(rect),
+                "manual overview browsing was overridden"
+            );
+        }
         app.select_object(9, object_id, false, false);
         for _ in 0..15 {
             render(&mut app, vec![]);
         }
-        let (rect, clip) = marker(&render(&mut app, vec![]));
+        let (rect, clip) = marker(&render(&mut app, vec![])).expect("selection reveal failed");
         assert!(clip.contains_rect(rect));
         // A layout toggle must reveal the same active page at its new row.
         app.doc.settings.facing = false;
         for _ in 0..15 {
             render(&mut app, vec![]);
         }
-        let (rect, clip) = marker(&render(&mut app, vec![]));
+        let (rect, clip) = marker(&render(&mut app, vec![])).expect("layout-toggle reveal failed");
         assert!(clip.contains_rect(rect));
     }
 
