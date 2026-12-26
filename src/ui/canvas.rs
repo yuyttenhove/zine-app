@@ -420,150 +420,145 @@ impl ZineApp {
                 let row_height = 144.;
                 let spread_count = spreads.len();
                 let mut pending_drop = None;
-                egui::ScrollArea::vertical()
+                let mut scroll = egui::ScrollArea::vertical()
                     .id_salt("spread_previews")
-                    .drag_to_scroll(false)
-                    .show_viewport(ui, |ui, viewport| {
-                        ui.set_min_size(egui::vec2(
-                            ui.available_width(),
-                            spread_count as f32 * row_height,
-                        ));
-                        let first = (viewport.top() / row_height).floor().max(0.) as usize;
-                        let last =
-                            ((viewport.bottom() / row_height).ceil() as usize).min(spread_count);
-                        let origin = ui.min_rect().min;
-                        if reveal {
-                            if let Some(index) = spreads
-                                .iter()
-                                .position(|spread| spread.contains(&self.page))
+                    .drag_to_scroll(false);
+                if reveal {
+                    if let Some(index) = spreads
+                        .iter()
+                        .position(|spread| spread.contains(&self.page))
+                    {
+                        let viewport = ui.available_height();
+                        let max = (spread_count as f32 * row_height - viewport).max(0.);
+                        let centered = index as f32 * row_height - (viewport - 132.) / 2.;
+                        scroll = scroll.vertical_scroll_offset(centered.clamp(0., max));
+                    }
+                }
+                scroll.show_viewport(ui, |ui, viewport| {
+                    ui.set_min_size(egui::vec2(
+                        ui.available_width(),
+                        spread_count as f32 * row_height,
+                    ));
+                    let first = (viewport.top() / row_height).floor().max(0.) as usize;
+                    let last = ((viewport.bottom() / row_height).ceil() as usize).min(spread_count);
+                    let origin = ui.min_rect().min;
+                    for (index, spread) in spreads.iter().enumerate().take(last).skip(first) {
+                        let label = spread
+                            .iter()
+                            .map(|p| (p + 1).to_string())
+                            .collect::<Vec<_>>()
+                            .join("–");
+                        let selected = spread.contains(&self.page);
+                        let rect = egui::Rect::from_min_size(
+                            origin + egui::vec2(0., index as f32 * row_height),
+                            egui::vec2(ui.available_width(), 132.),
+                        );
+                        let mut row = ui.new_child(
+                            egui::UiBuilder::new()
+                                .max_rect(rect)
+                                .layout(egui::Layout::top_down(egui::Align::Min)),
+                        );
+                        let response = self.page_thumbnail(&mut row, ctx, spread, &label, selected);
+                        if self.page_drag_allowed(index, spread_count) {
+                            if response.drag_started() {
+                                self.page_drag = Some(index);
+                                self.page_press = None;
+                            } else if response.is_pointer_button_down_on()
+                                && ctx.input(|input| input.pointer.primary_pressed())
                             {
-                                let rect = egui::Rect::from_min_size(
-                                    origin + egui::vec2(0., index as f32 * row_height),
-                                    egui::vec2(ui.available_width(), 132.),
-                                );
-                                if !ui.clip_rect().contains_rect(rect) {
-                                    ui.scroll_to_rect(rect, None);
-                                }
+                                self.page_press =
+                                    ctx.pointer_latest_pos().map(|position| (index, position));
                             }
                         }
-                        for (index, spread) in spreads.iter().enumerate().take(last).skip(first) {
-                            let label = spread
-                                .iter()
-                                .map(|p| (p + 1).to_string())
-                                .collect::<Vec<_>>()
-                                .join("–");
-                            let selected = spread.contains(&self.page);
-                            let rect = egui::Rect::from_min_size(
-                                origin + egui::vec2(0., index as f32 * row_height),
-                                egui::vec2(ui.available_width(), 132.),
+                        if self.page_drag == Some(index) {
+                            ui.painter().rect_stroke(
+                                response.rect.expand(3.),
+                                4.,
+                                egui::Stroke::new(2_f32, BLUE),
+                                egui::StrokeKind::Outside,
                             );
-                            let mut row = ui.new_child(
-                                egui::UiBuilder::new()
-                                    .max_rect(rect)
-                                    .layout(egui::Layout::top_down(egui::Align::Min)),
-                            );
-                            let response =
-                                self.page_thumbnail(&mut row, ctx, spread, &label, selected);
-                            if self.page_drag_allowed(index, spread_count) {
-                                if response.drag_started() {
-                                    self.page_drag = Some(index);
-                                    self.page_press = None;
-                                } else if response.is_pointer_button_down_on()
-                                    && ctx.input(|input| input.pointer.primary_pressed())
+                        }
+                        // Browsing the overview never pulls it back on its own;
+                        // only a newly active page requests revealing.
+                        if response.clicked() {
+                            self.finish_crop(false);
+                            self.finish_text_edit();
+                            self.page = spread[0];
+                            self.selected = None;
+                            self.inspector_tab = InspectorTab::Page;
+                            self.canvas_scroll_to = Some(self.page);
+                        }
+                        response.context_menu(|ui| self.page_actions(ui, spread[0]));
+                    }
+                    if self.page_drag.is_none() {
+                        if let Some((from, start)) = self.page_press {
+                            if ctx.input(|input| input.pointer.primary_down()) {
+                                if ctx
+                                    .pointer_latest_pos()
+                                    .is_some_and(|pointer| pointer.distance(start) >= 6.)
                                 {
-                                    self.page_press =
-                                        ctx.pointer_latest_pos().map(|position| (index, position));
-                                }
-                            }
-                            if self.page_drag == Some(index) {
-                                ui.painter().rect_stroke(
-                                    response.rect.expand(3.),
-                                    4.,
-                                    egui::Stroke::new(2_f32, BLUE),
-                                    egui::StrokeKind::Outside,
-                                );
-                            }
-                            // Browsing the overview never pulls it back on its own;
-                            // only a newly active page requests revealing.
-                            if response.clicked() {
-                                self.finish_crop(false);
-                                self.finish_text_edit();
-                                self.page = spread[0];
-                                self.selected = None;
-                                self.inspector_tab = InspectorTab::Page;
-                                self.canvas_scroll_to = Some(self.page);
-                            }
-                            response.context_menu(|ui| self.page_actions(ui, spread[0]));
-                        }
-                        if self.page_drag.is_none() {
-                            if let Some((from, start)) = self.page_press {
-                                if ctx.input(|input| input.pointer.primary_down()) {
-                                    if ctx
-                                        .pointer_latest_pos()
-                                        .is_some_and(|pointer| pointer.distance(start) >= 6.)
-                                    {
-                                        self.page_drag = Some(from);
-                                        self.page_press = None;
-                                    }
-                                } else {
+                                    self.page_drag = Some(from);
                                     self.page_press = None;
                                 }
-                            }
-                        }
-                        if let Some(from) = self.page_drag {
-                            if !self.page_drag_allowed(from, spread_count)
-                                || ctx.input(|input| input.key_pressed(egui::Key::Escape))
-                            {
-                                self.page_drag = None;
                             } else {
-                                let (slot_start, slot_end) =
-                                    self.page_drag_slot_range(from, spread_count);
-                                let pointer = ctx.pointer_latest_pos();
-                                let slot = pointer.map(|pointer| {
-                                    let position = (pointer.y - origin.y) / row_height;
-                                    if position <= slot_start as f32 {
-                                        slot_start
-                                    } else if position >= slot_end as f32 {
-                                        slot_end
-                                    } else {
-                                        let floor = position.floor() as usize;
-                                        let fraction = position - floor as f32;
-                                        (floor + usize::from(fraction > 0.5))
-                                            .clamp(slot_start, slot_end)
-                                    }
-                                });
-                                let inside = pointer
-                                    .zip(slot)
-                                    .filter(|(pointer, _)| ui.clip_rect().contains(*pointer));
-                                if ctx.input(|input| input.pointer.primary_down()) {
-                                    if let Some((_, slot)) = inside {
-                                        let y = if slot == 0 {
-                                            origin.y + 3.
-                                        } else {
-                                            origin.y + slot as f32 * row_height - 6.
-                                        };
-                                        let line = [
-                                            egui::pos2(origin.x + 10., y),
-                                            egui::pos2(origin.x + ui.available_width() - 10., y),
-                                        ];
-                                        ui.painter()
-                                            .line_segment(line, egui::Stroke::new(4_f32, BLUE));
-                                        for point in line {
-                                            ui.painter().circle_filled(point, 4., BLUE);
-                                        }
-                                        ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
-                                    }
-                                } else {
-                                    if let Some((_, slot)) = inside {
-                                        if ctx.input(|input| input.pointer.any_released()) {
-                                            pending_drop = Some((from, slot));
-                                        }
-                                    }
-                                    self.page_drag = None;
-                                }
+                                self.page_press = None;
                             }
                         }
-                    });
+                    }
+                    if let Some(from) = self.page_drag {
+                        if !self.page_drag_allowed(from, spread_count)
+                            || ctx.input(|input| input.key_pressed(egui::Key::Escape))
+                        {
+                            self.page_drag = None;
+                        } else {
+                            let (slot_start, slot_end) =
+                                self.page_drag_slot_range(from, spread_count);
+                            let pointer = ctx.pointer_latest_pos();
+                            let slot = pointer.map(|pointer| {
+                                let position = (pointer.y - origin.y) / row_height;
+                                if position <= slot_start as f32 {
+                                    slot_start
+                                } else if position >= slot_end as f32 {
+                                    slot_end
+                                } else {
+                                    let floor = position.floor() as usize;
+                                    let fraction = position - floor as f32;
+                                    (floor + usize::from(fraction > 0.5))
+                                        .clamp(slot_start, slot_end)
+                                }
+                            });
+                            let inside = pointer
+                                .zip(slot)
+                                .filter(|(pointer, _)| ui.clip_rect().contains(*pointer));
+                            if ctx.input(|input| input.pointer.primary_down()) {
+                                if let Some((_, slot)) = inside {
+                                    let y = if slot == 0 {
+                                        origin.y + 3.
+                                    } else {
+                                        origin.y + slot as f32 * row_height - 6.
+                                    };
+                                    let line = [
+                                        egui::pos2(origin.x + 10., y),
+                                        egui::pos2(origin.x + ui.available_width() - 10., y),
+                                    ];
+                                    ui.painter()
+                                        .line_segment(line, egui::Stroke::new(4_f32, BLUE));
+                                    for point in line {
+                                        ui.painter().circle_filled(point, 4., BLUE);
+                                    }
+                                    ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+                                }
+                            } else {
+                                if let Some((_, slot)) = inside {
+                                    if ctx.input(|input| input.pointer.any_released()) {
+                                        pending_drop = Some((from, slot));
+                                    }
+                                }
+                                self.page_drag = None;
+                            }
+                        }
+                    }
+                });
                 if let Some((from, slot)) = pending_drop {
                     self.reorder_spread(from, slot);
                 }
@@ -1178,8 +1173,21 @@ mod interaction_tests {
             order,
             vec![ids[0], ids[3], ids[4], ids[1], ids[2], ids[5], ids[6], ids[7], ids[8], ids[9]]
         );
-        assert_eq!(app.doc.spreads()[1], vec![3, 4]);
-        assert_eq!(app.doc.spreads()[2], vec![1, 2]);
+        let spreads = app.doc.spreads();
+        assert_eq!(
+            spreads[1]
+                .iter()
+                .map(|&index| app.doc.pages[index].id)
+                .collect::<Vec<_>>(),
+            vec![ids[3], ids[4]]
+        );
+        assert_eq!(
+            spreads[2]
+                .iter()
+                .map(|&index| app.doc.pages[index].id)
+                .collect::<Vec<_>>(),
+            vec![ids[1], ids[2]]
+        );
         assert_eq!(app.page, 3);
         assert_eq!(app.doc.pages[app.page].id, became);
 

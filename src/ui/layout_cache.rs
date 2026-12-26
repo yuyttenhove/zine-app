@@ -10,6 +10,8 @@ pub(super) struct LayoutCache {
     revision: Option<u64>,
     layouts: Option<LayoutMap>,
     text_lengths: Option<TextLengthMap>,
+    #[cfg(test)]
+    fingerprint: u64,
 }
 
 impl LayoutCache {
@@ -37,19 +39,40 @@ impl LayoutCache {
     }
 
     fn populate(&mut self, doc: &Document, revision: u64) {
-        if self.revision == Some(revision) && self.layouts.is_some() && self.text_lengths.is_some()
-        {
+        #[cfg(test)]
+        let fingerprint = {
+            use std::hash::{Hash, Hasher};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            serde_json::to_vec(doc)
+                .unwrap_or_default()
+                .hash(&mut hasher);
+            hasher.finish()
+        };
+        let unchanged = self.revision == Some(revision)
+            && self.layouts.is_some()
+            && self.text_lengths.is_some();
+        #[cfg(test)]
+        let unchanged = unchanged && self.fingerprint == fingerprint;
+        if unchanged {
             return;
         }
         self.layouts = Some(Arc::new(zine::typography::layout_document(doc)));
         self.text_lengths = Some(Arc::new(text_lengths(doc)));
         self.revision = Some(revision);
+        #[cfg(test)]
+        {
+            self.fingerprint = fingerprint;
+        }
     }
 
     pub fn clear(&mut self) {
         self.revision = None;
         self.layouts = None;
         self.text_lengths = None;
+        #[cfg(test)]
+        {
+            self.fingerprint = 0;
+        }
     }
 }
 

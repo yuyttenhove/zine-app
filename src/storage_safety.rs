@@ -347,8 +347,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("book.zine");
         let lease = ProjectLock::acquire(&path).unwrap();
+        let canonical = normalized(&path).unwrap();
         assert!(lease.matches(&path));
-        assert_eq!(lease.path(), &path);
+        assert_eq!(lease.path(), canonical);
         let error = ProjectLock::acquire(&path).unwrap_err();
         assert!(error.contains("already being edited"));
         assert!(error.contains(&std::process::id().to_string()));

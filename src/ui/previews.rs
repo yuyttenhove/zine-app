@@ -255,7 +255,11 @@ fn decode_preview(path: &Path, tier: PreviewTier) -> Result<egui::ColorImage, St
         decode_source(path, tier).ok()
     }
     .ok_or_else(|| "Could not decode image preview".to_string())?;
-    let pixels = image.thumbnail(max_side, max_side).to_rgba8();
+    let pixels = if image.width() > max_side || image.height() > max_side {
+        image.thumbnail(max_side, max_side).to_rgba8()
+    } else {
+        image.to_rgba8()
+    };
     if let Some(cache) = cached {
         write_cache(&cache, &pixels);
     }

@@ -2,7 +2,7 @@ name: Native installers
 on:
   workflow_dispatch:
   push:
-    tags: ['v*']
+    branches: [main]
 permissions:
   contents: read
 jobs:
@@ -17,15 +17,15 @@ jobs:
             label: x86_64-pc-windows-msvc
           - os: macos-15-intel
             label: x86_64-apple-darwin
-          - os: macos-14
+          - os: macos-15
             label: aarch64-apple-darwin
     runs-on: ${{ matrix.os }}
     env:
       MACOSX_DEPLOYMENT_TARGET: '13.0'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@1.99.0
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - name: Linux native dependencies
@@ -83,12 +83,12 @@ jobs:
           subprocess.run([str(binary), '--export-pdf', str(project), str(pdf), '--pdfx-4', '--report', str(work / 'builtin.json')], check=True)
           subprocess.run([sys.executable, 'scripts/pdfx_release_check.py', str(pdf), '--binary', str(binary), '--output', str(work / 'preflight.json'), '--allow-pending'], check=True)
           assert json.loads((work / 'preflight.json').read_text())['release_gate_passed'] is False, 'CI must not claim independent certification'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: pdfx-evidence-${{ matrix.label }}
           path: target/pdfx-smoke/*
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: zine-${{ matrix.label }}
           path: |
