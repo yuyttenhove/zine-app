@@ -1,0 +1,99 @@
+name: Native installers
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            label: x86_64-unknown-linux-gnu
+          - os: windows-2022
+            label: x86_64-pc-windows-msvc
+          - os: macos-15-intel
+            label: x86_64-apple-darwin
+          - os: macos-14
+            label: aarch64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '13.0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.99.0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Linux native dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y build-essential binutils patchelf pkg-config libx11-dev libxkbcommon-dev libwayland-dev libgl1-mesa-dev libegl1-mesa-dev libdbus-1-dev
+      - name: Check tagged package version
+        shell: python
+        run: |
+          import os, pathlib, tomllib
+          version = tomllib.loads(pathlib.Path('Cargo.toml').read_text())['package']['version']
+          packaged = tomllib.loads(pathlib.Path('packager.toml').read_text())['version']
+          assert version == packaged, 'packager.toml version must match Cargo.toml'
+          if os.environ.get('GITHUB_REF_TYPE') == 'tag':
+              assert os.environ['GITHUB_REF_NAME'] == 'v' + version, 'Tag must match Cargo package version'
+      - name: Fetch locked source inventory
+        run: cargo fetch --locked
+      - name: Native tests
+        run: cargo test --locked
+      - name: Install cargo-packager
+        run: cargo install cargo-packager --version 0.11.8 --locked
+      - name: Build native installer
+        run: cargo packager --release
+      - name: Verify installer was produced
+        shell: python
+        run: |
+          import pathlib
+          extensions = {
+              'Linux': ('.AppImage',),
+              'Windows': ('.msi',),
+              'macOS': ('.dmg',),
+          }['${{ runner.os }}']
+          packages = [p for p in pathlib.Path('target/packages').iterdir() if p.name.endswith(extensions)]
+          assert packages, f'No {extensions} installer found under target/packages'
+          for package in packages:
+              assert package.stat().st_size > 1_000_000, f'{package} is unexpectedly small'
+      - name: Headless native CLI smoke
+        shell: python
+        run: |
+          import pathlib, subprocess
+          suffix = '.exe' if '${{ runner.os }}' == 'Windows' else ''
+          binary = pathlib.Path('target/release/zine' + suffix).resolve()
+          subprocess.run([str(binary), '--version'], check=True)
+          subprocess.run([str(binary), '--help'], check=True)
+      - name: PDF/X-4 export smoke and pending independent-preflight evidence
+        shell: python
+        run: |
+          import json, pathlib, subprocess, sys
+          suffix = '.exe' if '${{ runner.os }}' == 'Windows' else ''
+          binary = pathlib.Path('target/release/zine' + suffix).resolve()
+          work = pathlib.Path('target/pdfx-smoke')
+          work.mkdir(parents=True, exist_ok=True)
+          project = work / 'Shapes.zine'
+          subprocess.run(['cargo', 'run', '--locked', '--example', 'shapes_demo', '--', str(project)], check=True)
+          pdf = work / 'Shapes-x4.pdf'
+          subprocess.run([str(binary), '--export-pdf', str(project), str(pdf), '--pdfx-4', '--report', str(work / 'builtin.json')], check=True)
+          subprocess.run([sys.executable, 'scripts/pdfx_release_check.py', str(pdf), '--binary', str(binary), '--output', str(work / 'preflight.json'), '--allow-pending'], check=True)
+          assert json.loads((work / 'preflight.json').read_text())['release_gate_passed'] is False, 'CI must not claim independent certification'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pdfx-evidence-${{ matrix.label }}
+          path: target/pdfx-smoke/*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zine-${{ matrix.label }}
+          path: |
+            target/packages/*.AppImage
+            target/packages/*.msi
+            target/packages/*.dmg
+          if-no-files-found: error
+          retention-days: 30

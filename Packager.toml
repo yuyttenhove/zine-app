@@ -1,0 +1,53 @@
+# cargo-packager configuration for native installers on Linux, Windows and macOS.
+# Run on each target platform with: cargo packager --release
+# (Install once with: cargo install cargo-packager --version 0.11.8 --locked)
+
+name = "zine"
+productName = "Zine"
+version = "0.1.0"
+identifier = "app.zine.desktop"
+description = "A local, native photo-zine editor"
+publisher = "Zine"
+licenseFile = "packaging/LICENSE-Zine.txt"
+category = "GraphicsAndDesign"
+
+beforePackagingCommand = "cargo build --release --locked --bin zine"
+binariesDir = "target/release"
+outDir = "target/packages"
+binaries = [{ path = "zine", main = true }]
+
+# Unsupported formats are ignored on each host, so one list covers all targets:
+# Linux -> AppImage, Windows -> MSI (WiX), macOS -> DMG.
+formats = ["appimage", "wix", "dmg"]
+
+icons = [
+  "assets/app/zine-128.png",
+  "assets/app/zine-256.png",
+  "assets/app/zine-512.png",
+  "assets/app/zine.png",
+]
+
+# Keep the embedded-asset licenses/notices beside the installed application.
+resources = [
+  "packaging/LICENSE-Zine.txt",
+  "assets/fonts/LICENSE",
+  "assets/fonts/LiberationSans-LICENSE.txt",
+  "assets/icons/LICENSE",
+  "assets/icons/NOTICE.md",
+  "assets/profiles/NOTICE.md",
+  "assets/profiles/UPSTREAM-README.md",
+]
+
+[macos]
+minimumSystemVersion = "13.0"
+
+[dmg]
+windowSize = { width = 660, height = 400 }
+appPosition = { x = 180, y = 200 }
+appFolderPosition = { x = 480, y = 200 }
+
+[appimage.files]
+# cargo-packager 0.11 copies its cached AppRun with permissions appimagetool
+# rejects (group/other write-only). Seeding an executable placeholder at
+# AppDir/AppRun makes the subsequent overwrite preserve mode 0755.
+"packaging/appimage-AppRun" = "AppRun"

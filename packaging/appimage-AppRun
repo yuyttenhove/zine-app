@@ -1,0 +1,4 @@
+#!/bin/sh
+# Seed file for cargo-packager's AppImage data directory. cargo-packager copies
+# its real AppRun over this file while preserving the executable 0755 mode.
+exec "$(dirname "$0")/usr/bin/zine" "$@"

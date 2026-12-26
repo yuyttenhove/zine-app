@@ -1,0 +1,82 @@
+//! Revision-keyed cache for shaped and flowed text in the on-screen document.
+use std::{collections::HashMap, sync::Arc};
+use zine::{model::Document, typography::FrameLayout};
+
+type LayoutMap = Arc<HashMap<u64, FrameLayout>>;
+type TextLengthMap = Arc<HashMap<u64, usize>>;
+
+#[derive(Default)]
+pub(super) struct LayoutCache {
+    revision: Option<u64>,
+    layouts: Option<LayoutMap>,
+    text_lengths: Option<TextLengthMap>,
+}
+
+impl LayoutCache {
+    pub fn get(&mut self, doc: &Document, revision: u64) -> LayoutMap {
+        self.populate(doc, revision);
+        self.layouts
+            .clone()
+            .expect("layout cache was just populated")
+    }
+
+    pub fn get_with_lengths(
+        &mut self,
+        doc: &Document,
+        revision: u64,
+    ) -> (LayoutMap, TextLengthMap) {
+        self.populate(doc, revision);
+        (
+            self.layouts
+                .clone()
+                .expect("layout cache was just populated"),
+            self.text_lengths
+                .clone()
+                .expect("layout cache was just populated"),
+        )
+    }
+
+    fn populate(&mut self, doc: &Document, revision: u64) {
+        if self.revision == Some(revision) && self.layouts.is_some() && self.text_lengths.is_some()
+        {
+            return;
+        }
+        self.layouts = Some(Arc::new(zine::typography::layout_document(doc)));
+        self.text_lengths = Some(Arc::new(text_lengths(doc)));
+        self.revision = Some(revision);
+    }
+
+    pub fn clear(&mut self) {
+        self.revision = None;
+        self.layouts = None;
+        self.text_lengths = None;
+    }
+}
+
+pub(super) fn text_lengths(doc: &Document) -> HashMap<u64, usize> {
+    doc.pages
+        .iter()
+        .flat_map(|page| &page.objects)
+        .filter_map(|object| match &object.kind {
+            zine::model::ObjectKind::Text { text, .. } => Some((object.id, text.len())),
+            _ => None,
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reuses_layouts_until_the_document_revision_changes() {
+        let mut doc = Document::default();
+        let mut cache = LayoutCache::default();
+        let first = cache.get(&doc, 1);
+        let second = cache.get(&doc, 1);
+        assert!(Arc::ptr_eq(&first, &second));
+        doc.title = "Changed".into();
+        let third = cache.get(&doc, 2);
+        assert!(!Arc::ptr_eq(&second, &third));
+    }
+}

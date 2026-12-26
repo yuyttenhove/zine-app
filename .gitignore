@@ -1,0 +1,9 @@
+/target/
+*.tmp
+
+__pycache__/
+*.pyc
+
+docs
+design
+AGENTS.md
