@@ -20,22 +20,27 @@ binaries = [{ path = "zine", main = true }]
 # Linux -> AppImage, Windows -> MSI (WiX), macOS -> DMG.
 formats = ["appimage", "wix", "dmg"]
 
+# Native icon containers are first so macOS uses the ICNS and Windows uses the
+# ICO; Linux packages use the PNG sizes.
 icons = [
+  "assets/app/zine.icns",
+  "assets/app/zine.ico",
   "assets/app/zine-128.png",
   "assets/app/zine-256.png",
   "assets/app/zine-512.png",
   "assets/app/zine.png",
 ]
 
-# Keep the embedded-asset licenses/notices beside the installed application.
+# Keep licenses/notices with the application. Explicit unique targets avoid
+# duplicate basenames (LICENSE, NOTICE.md) colliding in the Windows MSI.
 resources = [
-  "packaging/LICENSE-Zine.txt",
-  "assets/fonts/LICENSE",
-  "assets/fonts/LiberationSans-LICENSE.txt",
-  "assets/icons/LICENSE",
-  "assets/icons/NOTICE.md",
-  "assets/profiles/NOTICE.md",
-  "assets/profiles/UPSTREAM-README.md",
+  { src = "packaging/LICENSE-Zine.txt", target = "licenses/Zine-MIT.txt" },
+  { src = "assets/fonts/LICENSE", target = "licenses/fonts/LICENSE" },
+  { src = "assets/fonts/LiberationSans-LICENSE.txt", target = "licenses/fonts/LiberationSans-LICENSE.txt" },
+  { src = "assets/icons/LICENSE", target = "licenses/icons/LICENSE" },
+  { src = "assets/icons/NOTICE.md", target = "licenses/icons/NOTICE.md" },
+  { src = "assets/profiles/NOTICE.md", target = "licenses/profiles/NOTICE.md" },
+  { src = "assets/profiles/UPSTREAM-README.md", target = "licenses/profiles/UPSTREAM-README.md" },
 ]
 
 [macos]
