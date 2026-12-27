@@ -145,7 +145,7 @@ impl ZineApp {
             ui.label(format!(
                 "{} images · {} fonts",
                 self.doc.assets.len(),
-                self.doc.fonts.len()
+                self.doc.fonts.iter().filter(|font| font.imported).count()
             ));
             ui.add_space(16.);
             egui::Frame::new()
@@ -234,7 +234,7 @@ impl ZineApp {
                 MediaCategory::Fonts,
                 "Fonts",
                 theme::Icon::Text,
-                self.doc.fonts.len(),
+                self.doc.fonts.iter().filter(|font| font.imported).count(),
             ),
         ] {
             if library_filter_row(ui, self.media.category == category, label, count, icon).clicked()
@@ -250,7 +250,7 @@ impl ZineApp {
             self.doc
                 .fonts
                 .iter()
-                .filter(|font| self.font_usage(font.id).is_empty())
+                .filter(|font| font.imported && self.font_usage(font.id).is_empty())
                 .count()
         } else {
             self.doc
@@ -630,6 +630,7 @@ impl ZineApp {
         self.doc
             .fonts
             .iter()
+            .filter(|font| font.imported)
             .filter(|font| {
                 (query.is_empty()
                     || font.family.to_lowercase().contains(&query)

@@ -815,6 +815,8 @@ mod interaction_tests {
                         frame_rotation: 25.,
                         source: [20., 0., 0., 20., 0., 0.],
                     }),
+                    stroke: None,
+                    stroke_width: 0.3,
                 },
                 2 => ObjectKind::Text {
                     text: "Move this story".into(),

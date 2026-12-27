@@ -9,6 +9,41 @@ pub(super) struct MoveGesture {
     pub axis: Option<bool>,
 }
 impl ZineApp {
+    pub(super) fn nudge_selection_with_keys(&mut self, ctx: &egui::Context) {
+        if self.mode != Mode::Edit
+            || self.tool != Tool::Select
+            || self.editing_text.is_some()
+            || self.crop.is_some()
+            || ctx.wants_keyboard_input()
+            || self.selection_locked()
+        {
+            return;
+        }
+        let (dx, dy) = ctx.input(|input| {
+            let horizontal = i32::from(input.key_pressed(egui::Key::ArrowRight))
+                - i32::from(input.key_pressed(egui::Key::ArrowLeft));
+            let vertical = i32::from(input.key_pressed(egui::Key::ArrowDown))
+                - i32::from(input.key_pressed(egui::Key::ArrowUp));
+            (horizontal, vertical)
+        });
+        if dx == 0 && dy == 0 {
+            return;
+        }
+        let ids = self.selected_ids();
+        if ids.is_empty() {
+            return;
+        }
+        // One typographic point is 1/72 inch.
+        let step = 25.4 / 72.;
+        for object in &mut self.doc.pages[self.page].objects {
+            if ids.contains(&object.id) {
+                object.x += dx as f32 * step;
+                object.y += dy as f32 * step;
+            }
+        }
+        self.document_revision = self.document_revision.wrapping_add(1);
+    }
+
     fn move_delta(
         &mut self,
         ctx: &egui::Context,
@@ -67,12 +102,13 @@ impl ZineApp {
                 Tool::Text | Tool::Rectangle | Tool::Ellipse | Tool::Line
             );
         let preview = super::type_controls::preview_document(ctx, &self.doc);
-        let (text_layouts, story_lengths) = match &preview {
-            Some(preview) => (
-                std::sync::Arc::new(zine::typography::layout_document(preview)),
-                std::sync::Arc::new(super::layout_cache::text_lengths(preview)),
-            ),
-            None => self
+        let (text_layouts, story_lengths) = match (&preview, super::type_controls::preview_key(ctx))
+        {
+            (Some(preview), Some(key)) => {
+                self.layout_cache
+                    .get_preview(preview, self.document_revision, key)
+            }
+            _ => self
                 .layout_cache
                 .get_with_lengths(&self.doc, self.document_revision),
         };
@@ -98,7 +134,13 @@ impl ZineApp {
                 paper.min + vec2(o.x, o.y) * scale,
                 vec2(o.width, o.height) * scale,
             );
-            if let ObjectKind::Image { asset_id, .. } = o.kind {
+            if let ObjectKind::Image {
+                asset_id,
+                stroke,
+                stroke_width,
+                ..
+            } = o.kind
+            {
                 let Some(asset) = self.doc.assets.iter().find(|a| a.id == asset_id) else {
                     continue;
                 };
@@ -118,6 +160,7 @@ impl ZineApp {
                         MUTED,
                     );
                 }
+                paint_image_stroke(&p, &g, paper, scale, stroke, stroke_width);
                 if !interactive {
                     continue;
                 }
@@ -589,7 +632,13 @@ impl ZineApp {
             return;
         };
         let object = self.doc.pages[page].objects[index].clone();
-        let ObjectKind::Image { asset_id, .. } = object.kind else {
+        let ObjectKind::Image {
+            asset_id,
+            stroke,
+            stroke_width,
+            ..
+        } = object.kind
+        else {
             return;
         };
         let Some(asset) = self.doc.assets.iter().find(|a| a.id == asset_id) else {
@@ -610,6 +659,7 @@ impl ZineApp {
             );
             paint_image(&p, &texture, &g, paper, scale, true, Color32::WHITE);
         }
+        paint_image_stroke(&p, &g, paper, scale, stroke, stroke_width);
         let source = g.image_corners().map(|v| screen(v, paper, scale));
         let body = ui
             .interact(
@@ -1127,6 +1177,27 @@ struct ImageVertex {
 }
 /// Clip UV-bearing vertices in crop-local space before applying rotation. Native
 /// rectangular scissoring cannot clip a rotated crop; this polygon path can.
+pub(super) fn paint_image_stroke(
+    p: &egui::Painter,
+    g: &ImageGeometry,
+    paper: Rect,
+    scale: f32,
+    stroke: Option<[u8; 3]>,
+    stroke_width: f32,
+) {
+    let Some(rgb) = stroke else {
+        return;
+    };
+    let corners = g.frame_corners().map(|v| screen(v, paper, scale));
+    p.add(egui::Shape::closed_line(
+        corners.to_vec(),
+        Stroke::new(
+            stroke_width * scale,
+            Color32::from_rgb(rgb[0], rgb[1], rgb[2]),
+        ),
+    ));
+}
+
 pub(super) fn paint_image(
     p: &egui::Painter,
     texture: &egui::TextureHandle,
@@ -1389,6 +1460,37 @@ mod cursor_tests {
 #[cfg(test)]
 mod constrained_move_tests {
     use super::*;
+
+    #[test]
+    fn arrow_keys_nudge_selected_elements_by_one_point() {
+        let ctx = egui::Context::default();
+        let mut app = ZineApp::new(&ctx);
+        app.mode = Mode::Edit;
+        app.add_object(Tool::Rectangle);
+        app.tool = Tool::Select;
+        let id = app.selected.unwrap();
+        let before = (app.doc.pages[0].objects[0].x, app.doc.pages[0].objects[0].y);
+        let _ = ctx.run(
+            egui::RawInput {
+                events: vec![egui::Event::Key {
+                    key: egui::Key::ArrowRight,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: Default::default(),
+                }],
+                ..Default::default()
+            },
+            |ctx| app.nudge_selection_with_keys(ctx),
+        );
+        let object = app.doc.pages[0]
+            .objects
+            .iter()
+            .find(|object| object.id == id)
+            .unwrap();
+        assert!((object.x - before.0 - 25.4 / 72.).abs() < 0.0001);
+        assert_eq!(object.y, before.1);
+    }
 
     #[test]
     fn shift_drag_switches_axis_when_pointer_turns() {

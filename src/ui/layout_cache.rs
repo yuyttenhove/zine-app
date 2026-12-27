@@ -10,6 +10,9 @@ pub(super) struct LayoutCache {
     revision: Option<u64>,
     layouts: Option<LayoutMap>,
     text_lengths: Option<TextLengthMap>,
+    preview_key: Option<(u64, u64)>,
+    preview_layouts: Option<LayoutMap>,
+    preview_lengths: Option<TextLengthMap>,
     #[cfg(test)]
     fingerprint: u64,
 }
@@ -65,10 +68,38 @@ impl LayoutCache {
         }
     }
 
+    pub fn get_preview(
+        &mut self,
+        doc: &Document,
+        revision: u64,
+        preview_key: u64,
+    ) -> (LayoutMap, TextLengthMap) {
+        let key = (revision, preview_key);
+        if self.preview_key != Some(key)
+            || self.preview_layouts.is_none()
+            || self.preview_lengths.is_none()
+        {
+            self.preview_layouts = Some(Arc::new(zine::typography::layout_document(doc)));
+            self.preview_lengths = Some(Arc::new(text_lengths(doc)));
+            self.preview_key = Some(key);
+        }
+        (
+            self.preview_layouts
+                .clone()
+                .expect("preview cache populated"),
+            self.preview_lengths
+                .clone()
+                .expect("preview cache populated"),
+        )
+    }
+
     pub fn clear(&mut self) {
         self.revision = None;
         self.layouts = None;
         self.text_lengths = None;
+        self.preview_key = None;
+        self.preview_layouts = None;
+        self.preview_lengths = None;
         #[cfg(test)]
         {
             self.fingerprint = 0;

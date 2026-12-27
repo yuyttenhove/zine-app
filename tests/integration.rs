@@ -60,6 +60,8 @@ fn portable_zine_workflow_preserves_layout_originals_recovery_and_pdf() {
                 crop_x: crop,
                 crop_y: 0.5,
                 transform: None,
+                stroke: None,
+                stroke_width: 0.3,
             },
         });
     }
@@ -106,6 +108,8 @@ fn portable_zine_workflow_preserves_layout_originals_recovery_and_pdf() {
             crop_x: 0.5,
             crop_y: 0.5,
             transform: None,
+            stroke: None,
+            stroke_width: 0.3,
         },
     });
     let id = doc.id();

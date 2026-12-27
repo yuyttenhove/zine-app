@@ -103,6 +103,20 @@ pub(super) fn preview_document(ctx: &egui::Context, document: &Document) -> Opti
     }
     Some(document)
 }
+pub(super) fn preview_key(ctx: &egui::Context) -> Option<u64> {
+    use std::hash::{Hash, Hasher};
+    let preview = ctx.data(|data| data.get_temp::<FontPreview>(preview_id()))?;
+    if preview.pass != ctx.cumulative_pass_nr() {
+        return None;
+    }
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    preview.target.hash(&mut hasher);
+    preview.root.hash(&mut hasher);
+    preview.range.hash(&mut hasher);
+    preview.selected_range.hash(&mut hasher);
+    preview.font.hash(&mut hasher);
+    Some(hasher.finish())
+}
 impl ZineApp {
     fn text_format_context(
         &mut self,
@@ -270,21 +284,47 @@ impl ZineApp {
         let mut font_request = None;
         if !compact {
             ui.strong("Typography");
-            let mut hover = None;
-            let family_response = egui::ComboBox::from_id_salt("text-family")
-                .selected_text(
-                    RichText::new(&family).font(ready_document_font(&ctx, style.font, 15.)),
-                )
-                .width(230.)
-                .height(320.)
-                .show_ui(ui, |ui| {
-                    let families = zine::fonts::families(&self.doc);
-                    egui::ScrollArea::vertical()
-                        .id_salt("font-family-preview-list")
-                        .max_height(240.)
-                        .show_rows(ui, 27., families.len(), |ui, rows| {
-                            for index in rows {
-                                let item = &families[index];
+        }
+        let mut hover = None;
+        let sections = zine::fonts::font_sections(&self.doc);
+        let family_response = egui::ComboBox::from_id_salt(if compact {
+            "toolbar-text-family"
+        } else {
+            "text-family"
+        })
+        .selected_text(RichText::new(&family).font(ready_document_font(&ctx, style.font, 15.)))
+        .width(if compact { 150. } else { 230. })
+        .height(320.)
+        .show_ui(ui, |ui| {
+            const MENU_WIDTH: f32 = 250.;
+            ui.set_width(MENU_WIDTH);
+            enum Row {
+                Header(&'static str),
+                Family(String),
+            }
+            let mut rows = Vec::new();
+            for (title, families) in &sections {
+                rows.push(Row::Header(title));
+                rows.extend(families.iter().cloned().map(Row::Family));
+            }
+            egui::ScrollArea::vertical()
+                .id_salt("font-family-preview-list")
+                .max_height(240.)
+                .show_rows(ui, 27., rows.len(), |ui, range| {
+                    for row in &rows[range] {
+                        match row {
+                            Row::Header(title) => {
+                                ui.add_sized(
+                                    [ui.available_width(), 27.],
+                                    egui::Label::new(
+                                        RichText::new(*title).small().strong().color(MUTED),
+                                    )
+                                    .truncate(),
+                                );
+                            }
+                            Row::Family(item) => {
+                                // Only materialize/preview faces for rows currently
+                                // visible in the scroll viewport.
                                 let face =
                                     zine::fonts::preview_family(&self.doc, item, bold, italic);
                                 let label = match face {
@@ -292,7 +332,30 @@ impl ZineApp {
                                         .font(ready_document_font(&ctx, font, 16.)),
                                     Err(_) => RichText::new(item),
                                 };
-                                let response = ui.selectable_label(item == &family, label);
+                                let selected_row = item == &family;
+                                let (rect, response) = ui.allocate_exact_size(
+                                    egui::vec2(ui.available_width(), 27.),
+                                    egui::Sense::click(),
+                                );
+                                if selected_row {
+                                    ui.painter().rect_filled(
+                                        rect,
+                                        3.,
+                                        ui.visuals().selection.bg_fill,
+                                    );
+                                } else if response.hovered() {
+                                    ui.painter().rect_filled(
+                                        rect,
+                                        3.,
+                                        ui.visuals().widgets.hovered.bg_fill,
+                                    );
+                                }
+                                let mut text_ui = ui.new_child(
+                                    egui::UiBuilder::new()
+                                        .max_rect(rect.shrink2(egui::vec2(8., 0.)))
+                                        .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                                );
+                                text_ui.add(egui::Label::new(label).truncate().selectable(false));
                                 remember_format_focus(&ctx, response.id);
                                 #[cfg(test)]
                                 ctx.data_mut(|data| {
@@ -311,30 +374,31 @@ impl ZineApp {
                                     ui.close_menu();
                                 }
                             }
-                        });
-                    ui.separator();
-                    let add = ui.add_enabled(self.job.is_none(), egui::Button::new("Add font…"));
-                    remember_format_focus(&ctx, add.id);
-                    if add.clicked() {
-                        self.start_media_import(super::media_import::Input::FontsDialog);
-                        ui.close_menu();
+                        }
                     }
-                    theme::sync_document_fonts(&ctx, &self.doc);
                 });
-            if let Some(font) = hover {
-                self.preview_text_font(&ctx, font);
-            } else {
-                clear_font_preview(&ctx);
+            ui.separator();
+            let add = ui.add_enabled(self.job.is_none(), egui::Button::new("Add font…"));
+            remember_format_focus(&ctx, add.id);
+            if add.clicked() {
+                self.start_media_import(super::media_import::Input::FontsDialog);
+                ui.close_menu();
             }
-            remember_format_focus(&ctx, family_response.response.id);
-            if !zine::fonts::discovery_ready() {
-                ui.label(
-                    RichText::new("Finding installed fonts…")
-                        .small()
-                        .color(MUTED),
-                );
-                ctx.request_repaint_after(std::time::Duration::from_millis(100));
-            }
+            theme::sync_document_fonts(&ctx, &self.doc);
+        });
+        // Only this menu's hover owns the pass-scoped preview. Other copies of
+        // the font control (toolbar vs inspector) must not clear it.
+        if let Some(font) = hover {
+            self.preview_text_font(&ctx, font);
+        }
+        remember_format_focus(&ctx, family_response.response.id);
+        if !compact && !zine::fonts::discovery_ready() {
+            ui.label(
+                RichText::new("Finding installed fonts…")
+                    .small()
+                    .color(MUTED),
+            );
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
         ui.horizontal(|ui| {
             let mut size = style.size;
@@ -513,6 +577,7 @@ mod font_transition_tests {
             bold: true,
             italic: true,
             bytes: bytes.into(),
+            imported: true,
         });
         app.doc.validate().unwrap();
         zine::fonts::register_document(&app.doc).unwrap();

@@ -174,6 +174,16 @@ fn validate(doc: &Document) -> Result<(), String> {
                         object.id
                     ))
                 }
+                ObjectKind::Image { stroke_width, .. }
+                    if !stroke_width.is_finite()
+                        || *stroke_width < 0.
+                        || !(*stroke_width * PT).is_finite() =>
+                {
+                    return Err(format!(
+                        "Object {} has an invalid image-frame stroke width.",
+                        object.id
+                    ))
+                }
                 ObjectKind::Image { crop_x, crop_y, .. }
                     if !crop_x.is_finite()
                         || !crop_y.is_finite()
@@ -730,7 +740,12 @@ pub fn export_pdf_with_progress(
                         vec![],
                     ));
                 }
-                ObjectKind::Image { asset_id, .. } => {
+                ObjectKind::Image {
+                    asset_id,
+                    stroke,
+                    stroke_width,
+                    ..
+                } => {
                     let (id, _, _) = images[asset_id];
                     let asset = doc
                         .assets
@@ -742,6 +757,23 @@ pub fn export_pdf_with_progress(
                     let corners = geometry.frame_corners();
                     if corners.iter().flatten().any(|v| !v.is_finite()) {
                         return Err(format!("Image {} has invalid geometry.", object.id));
+                    }
+                    if let Some(rgb) = stroke {
+                        if pipeline.is_cmyk() {
+                            ops.push(op("CS", vec![Object::Name(b"CS1".to_vec())]));
+                            ops.push(op("SCN", nums(&pipeline.color(*rgb))));
+                        } else {
+                            ops.push(op("RG", nums(&pipeline.color(*rgb))));
+                        }
+                        ops.push(op("w", nums(&[*stroke_width * PT])));
+                        for (i, corner) in corners.iter().enumerate() {
+                            ops.push(op(
+                                if i == 0 { "m" } else { "l" },
+                                nums(&[b + corner[0] * PT, ph - b - corner[1] * PT]),
+                            ));
+                        }
+                        ops.push(op("h", vec![]));
+                        ops.push(op("S", vec![]));
                     }
                     for (i, corner) in corners.iter().enumerate() {
                         ops.push(op(
@@ -1338,6 +1370,8 @@ mod tests {
                 crop_x: 1.0,
                 crop_y: 0.5,
                 transform: None,
+                stroke: None,
+                stroke_width: 0.3,
             },
         });
         let path = dir.path().join("image.pdf");
@@ -1385,6 +1419,8 @@ mod tests {
                 crop_x: 0.5,
                 crop_y: 0.5,
                 transform,
+                stroke: None,
+                stroke_width: 0.3,
             },
         }];
         doc
@@ -1737,6 +1773,8 @@ mod tests {
             crop_x: 0.5,
             crop_y: 0.5,
             transform: None,
+            stroke: None,
+            stroke_width: 0.3,
         };
         assert!(export_pdf(&doc, &project, &output).is_err());
         assert_eq!(std::fs::read(&output).unwrap(), previous);
@@ -2020,6 +2058,8 @@ mod svg_export_tests {
                 crop_x: 0.5,
                 crop_y: 0.5,
                 transform: None,
+                stroke: None,
+                stroke_width: 0.3,
             },
         });
         (dir, doc, project)

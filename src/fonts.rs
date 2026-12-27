@@ -332,6 +332,7 @@ pub fn embedded_face(font: TextFont) -> Option<EmbeddedFont> {
         bold: font.bold,
         italic: font.italic,
         bytes: font.bytes.clone(),
+        imported: false,
     })
 }
 fn cache_preview(bytes: Vec<u8>) -> Result<TextFont, String> {
@@ -451,7 +452,9 @@ pub fn import_font_file(document: &mut Document, path: &Path) -> Result<FontImpo
         };
         let (family, postscript_name, bold, italic, _) = inspect(&bytes)?;
         let id = font_id(&bytes);
-        if !document.fonts.iter().any(|font| font.id == id) {
+        if let Some(existing) = document.fonts.iter_mut().find(|font| font.id == id) {
+            existing.imported = true;
+        } else {
             document.fonts.push(EmbeddedFont {
                 id,
                 family,
@@ -459,6 +462,7 @@ pub fn import_font_file(document: &mut Document, path: &Path) -> Result<FontImpo
                 bold,
                 italic,
                 bytes: bytes.into(),
+                imported: true,
             });
         }
         imported.push(TextFont::System(id));
@@ -584,6 +588,69 @@ pub fn families(document: &Document) -> Vec<String> {
     families.extend(document.fonts.iter().map(|f| f.family.clone()));
     families.into_iter().collect()
 }
+/// Font families grouped for the font menu: used in the document, imported
+/// into the project, and available installed/bundled families. Categories are
+/// disjoint so each family appears in exactly one non-empty section.
+pub fn font_sections(document: &Document) -> Vec<(&'static str, Vec<String>)> {
+    let mut used = BTreeSet::new();
+    for object in document.pages.iter().flat_map(|page| &page.objects) {
+        if let ObjectKind::Text { font, runs, .. } = &object.kind {
+            for selected in std::iter::once(*font).chain(runs.iter().filter_map(|run| run.font)) {
+                let family = match selected {
+                    TextFont::System(id) => document
+                        .fonts
+                        .iter()
+                        .find(|font| font.id == id)
+                        .map(|font| font.family.clone())
+                        .unwrap_or_else(|| family(selected)),
+                    _ => family(selected),
+                };
+                used.insert(family);
+            }
+        }
+    }
+    let imported_all: BTreeSet<String> = document
+        .fonts
+        .iter()
+        .filter(|font| font.imported)
+        .map(|font| font.family.clone())
+        .collect();
+    let mut system_all =
+        BTreeSet::from(["Liberation Mono".to_string(), "Liberation Sans".to_string()]);
+    system_all.extend(
+        catalog()
+            .read()
+            .unwrap()
+            .iter()
+            .map(|face| face.family.clone()),
+    );
+    system_all.extend(
+        document
+            .fonts
+            .iter()
+            .filter(|font| !font.imported)
+            .map(|font| font.family.clone()),
+    );
+    let imported: Vec<String> = imported_all
+        .iter()
+        .filter(|family| !used.contains(*family))
+        .cloned()
+        .collect();
+    let system: Vec<String> = system_all
+        .into_iter()
+        .filter(|family| !used.contains(family) && !imported_all.contains(family))
+        .collect();
+    let used: Vec<String> = used.into_iter().collect();
+    [
+        ("Used in document", used),
+        ("Imported fonts", imported),
+        ("System fonts", system),
+    ]
+    .into_iter()
+    .filter(|(_, families)| !families.is_empty())
+    .collect()
+}
+
 pub fn style_available(document: &Document, family: &str, bold: bool, italic: bool) -> bool {
     matches!(family, "Liberation Mono" | "Liberation Sans")
         || document
@@ -649,6 +716,7 @@ fn embed_installed(document: &mut Document, installed: &InstalledFace) -> Result
         bold,
         italic,
         bytes: bytes.into(),
+        imported: false,
     });
     if let Err(error) = validate_document(document) {
         document.fonts.pop();
@@ -672,6 +740,7 @@ mod tests {
             bold,
             italic,
             bytes: bytes.into(),
+            imported: true,
         }
     }
     fn collection(faces: &[TextFont]) -> Vec<u8> {
