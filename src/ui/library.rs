@@ -250,7 +250,7 @@ impl ZineApp {
             self.doc
                 .fonts
                 .iter()
-                .filter(|font| self.font_usage(font.id).is_empty())
+                .filter(|font| font.imported && self.font_usage(font.id).is_empty())
                 .count()
         } else {
             self.doc
