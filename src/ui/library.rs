@@ -13,6 +13,8 @@ pub(super) struct MediaState {
     pub strip_scroll: f32,
     pub folder_draft: String,
     pub rename: Option<(String, String)>,
+    pub selected_assets: HashSet<u64>,
+    pub asset_anchor: Option<u64>,
 }
 impl Default for MediaState {
     fn default() -> Self {
@@ -22,6 +24,8 @@ impl Default for MediaState {
             strip_scroll: 0.,
             folder_draft: String::new(),
             rename: None,
+            selected_assets: HashSet::new(),
+            asset_anchor: None,
         }
     }
 }
@@ -151,17 +155,23 @@ impl ZineApp {
             egui::Frame::new()
                 .stroke(egui::Stroke::new(1_f32, Color32::from_gray(102)))
                 .corner_radius(3.)
-                .inner_margin(egui::Margin::symmetric(8, 2))
+                .inner_margin(egui::Margin::symmetric(8, 0))
                 .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        super::theme::icon(ui, super::theme::Icon::Search, 16.);
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.search)
-                                .hint_text("Search media")
-                                .desired_width(190.)
-                                .frame(false),
-                        );
-                    });
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(216., ui.spacing().interact_size.y),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            super::theme::icon(ui, super::theme::Icon::Search, 16.);
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.search)
+                                    .hint_text("Search media")
+                                    .desired_width(190.)
+                                    .margin(egui::Margin::symmetric(2, 4))
+                                    .vertical_align(egui::Align::Center)
+                                    .frame(false),
+                            );
+                        },
+                    );
                 });
             ui.add_space(10.);
             ui.selectable_value(&mut self.unused, false, "All");
@@ -201,6 +211,17 @@ impl ZineApp {
                 } else {
                     self.import(None);
                 }
+            }
+            let selected = self.selected_asset_ids();
+            if ui
+                .add_enabled(
+                    self.job.is_none() && !selected.is_empty(),
+                    egui::Button::new("Delete"),
+                )
+                .on_hover_text("Remove selected unused images from the media library")
+                .clicked()
+            {
+                self.delete_selected_assets();
             }
         });
     }
@@ -243,6 +264,8 @@ impl ZineApp {
                 self.unused = false;
                 self.folder.clear();
                 self.asset = None;
+                self.media.selected_assets.clear();
+                self.media.asset_anchor = None;
                 self.media.font = None;
             }
         }
@@ -791,6 +814,99 @@ impl ZineApp {
         }
     }
 
+    fn selected_asset_ids(&self) -> Vec<u64> {
+        let visible: HashSet<u64> = self.filtered_assets().into_iter().collect();
+        let mut ids: Vec<u64> = self
+            .media
+            .selected_assets
+            .iter()
+            .copied()
+            .filter(|id| visible.contains(id))
+            .collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    fn asset_selected(&self, id: u64) -> bool {
+        self.media.selected_assets.contains(&id)
+            || (self.media.selected_assets.is_empty() && self.asset == Some(id))
+    }
+
+    fn select_only_asset(&mut self, id: u64) {
+        self.media.selected_assets.clear();
+        self.media.selected_assets.insert(id);
+        self.media.asset_anchor = Some(id);
+        self.asset = Some(id);
+    }
+
+    fn select_asset_with_modifiers(&mut self, id: u64, modifiers: egui::Modifiers) {
+        let toggle = modifiers.ctrl || modifiers.command;
+        if modifiers.shift {
+            let ordered = self.filtered_assets();
+            let anchor = self.media.asset_anchor.unwrap_or(id);
+            if let (Some(a), Some(b)) = (
+                ordered.iter().position(|candidate| *candidate == anchor),
+                ordered.iter().position(|candidate| *candidate == id),
+            ) {
+                if !toggle {
+                    self.media.selected_assets.clear();
+                }
+                for selected in &ordered[a.min(b)..=a.max(b)] {
+                    self.media.selected_assets.insert(*selected);
+                }
+            } else if !toggle {
+                self.media.selected_assets.clear();
+                self.media.selected_assets.insert(id);
+            }
+            self.asset = Some(id);
+        } else if toggle {
+            if !self.media.selected_assets.remove(&id) {
+                self.media.selected_assets.insert(id);
+                self.asset = Some(id);
+            } else {
+                self.asset = self.media.selected_assets.iter().copied().min();
+            }
+            self.media.asset_anchor = Some(id);
+        } else {
+            self.select_only_asset(id);
+        }
+    }
+
+    pub(super) fn delete_selected_assets(&mut self) {
+        let selected = self.selected_asset_ids();
+        if selected.is_empty() {
+            return;
+        }
+        let mut removed = 0;
+        let mut kept = 0;
+        for id in selected {
+            if self.doc.usage(id).is_empty() {
+                self.doc.assets.retain(|asset| asset.id != id);
+                self.textures.remove(&id);
+                self.texture_used.remove(&id);
+                self.thumbnails.remove(&id);
+                self.thumbnail_used.remove(&id);
+                removed += 1;
+            } else {
+                kept += 1;
+            }
+        }
+        self.media.selected_assets.clear();
+        self.media.asset_anchor = None;
+        self.asset = None;
+        self.status = match (removed, kept) {
+            (removed, 0) => {
+                format!("Removed {removed} unused image(s) from the media library.")
+            }
+            (0, kept) => {
+                format!("{kept} selected image(s) are used in the document and were kept.")
+            }
+            (removed, kept) => format!(
+                "Removed {removed} unused image(s); kept {kept} image(s) used in the document."
+            ),
+        };
+    }
+
     fn filtered_assets(&self) -> Vec<u64> {
         let q = self.search.to_lowercase();
         self.doc
@@ -820,18 +936,20 @@ impl ZineApp {
         size: egui::Vec2,
         film: bool,
     ) {
-        let selected = self.asset == Some(id);
+        let selected = self.asset_selected(id);
         let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
         ui.painter().rect_filled(rect, 2., Color32::from_gray(30));
         if let Some(texture) = self.thumbnail(ctx, id) {
             let image_size = texture.size_vec2();
-            let scale = (size.x / image_size.x).max(size.y / image_size.y);
-            let uv_size = size / (image_size * scale);
-            let uv = egui::Rect::from_min_max(
-                egui::pos2((1. - uv_size.x) / 2., (1. - uv_size.y) / 2.),
-                egui::pos2((1. + uv_size.x) / 2., (1. + uv_size.y) / 2.),
+            // Show the complete image at its native aspect ratio inside the tile.
+            let scale = (size.x / image_size.x).min(size.y / image_size.y);
+            let preview_rect = egui::Rect::from_center_size(rect.center(), image_size * scale);
+            ui.painter().image(
+                texture.id(),
+                preview_rect,
+                egui::Rect::from_min_max(egui::pos2(0., 0.), egui::pos2(1., 1.)),
+                Color32::WHITE,
             );
-            ui.painter().image(texture.id(), rect, uv, Color32::WHITE);
         } else {
             ui.painter().text(
                 rect.center(),
@@ -871,13 +989,23 @@ impl ZineApp {
             ui.painter()
                 .galley(badge.min + egui::vec2(6., 3.), galley, Color32::WHITE);
         }
+        if response.secondary_clicked() && !self.asset_selected(id) {
+            self.select_only_asset(id);
+        }
         if response.clicked() {
-            self.asset = Some(id);
+            let modifiers = ui.input(|input| input.modifiers);
+            self.select_asset_with_modifiers(id, modifiers);
         }
         if response.double_clicked() {
-            self.asset = Some(id);
+            self.select_only_asset(id);
             self.place_image(id);
         }
+        response.context_menu(|ui| {
+            if ui.button("Delete").clicked() {
+                self.delete_selected_assets();
+                ui.close_menu();
+            }
+        });
         response.dnd_set_drag_payload(id);
         if let Some(a) = self.doc.assets.iter().find(|a| a.id == id) {
             ui.add_sized(
@@ -889,9 +1017,38 @@ impl ZineApp {
     }
 
     pub(super) fn filmstrip(&mut self, ctx: &egui::Context) {
+        let height = if self.media_strip_open { 178. } else { 42. };
         egui::TopBottomPanel::bottom("filmstrip")
-            .exact_height(173.)
+            .exact_height(height)
             .show(ctx, |ui| {
+                if !self.media_strip_open {
+                    ui.scope(|ui| {
+                        ui.spacing_mut().item_spacing.y = 0.;
+                        ui.add_space(6.);
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(ui.available_width(), 30.),
+                            egui::Layout::left_to_right(egui::Align::Center),
+                            |ui| {
+                                ui.strong("Project media");
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if strip_chevron_button(
+                                            ui,
+                                            theme::Icon::ChevronUp,
+                                            "Show media",
+                                        )
+                                        .clicked()
+                                        {
+                                            self.media_strip_open = true;
+                                        }
+                                    },
+                                );
+                            },
+                        );
+                    });
+                    return;
+                }
                 if ui.rect_contains_pointer(ui.max_rect())
                     && !ui.input(|i| i.modifiers.ctrl || i.modifiers.command)
                 {
@@ -903,75 +1060,92 @@ impl ZineApp {
                     self.media.strip_scroll = (self.media.strip_scroll - delta).max(0.);
                 }
 
-                ui.horizontal(|ui| {
-                    ui.strong("Project media");
-                    egui::ComboBox::from_id_salt("strip-media-category")
-                        .width(110.)
-                        .selected_text(match self.media.category {
-                            MediaCategory::Images => "Images",
-                            MediaCategory::Vectors => "Vector graphics",
-                            MediaCategory::Fonts => "Fonts",
-                        })
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(
-                                &mut self.media.category,
-                                MediaCategory::Images,
-                                "Images",
+                ui.scope(|ui| {
+                    ui.spacing_mut().item_spacing.y = 0.;
+                    ui.add_space(6.);
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(ui.available_width(), 30.),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            ui.strong("Project media");
+                            egui::ComboBox::from_id_salt("strip-media-category")
+                                .width(110.)
+                                .selected_text(match self.media.category {
+                                    MediaCategory::Images => "Images",
+                                    MediaCategory::Vectors => "Vector graphics",
+                                    MediaCategory::Fonts => "Fonts",
+                                })
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(
+                                        &mut self.media.category,
+                                        MediaCategory::Images,
+                                        "Images",
+                                    );
+                                    ui.selectable_value(
+                                        &mut self.media.category,
+                                        MediaCategory::Vectors,
+                                        "Vector graphics",
+                                    );
+                                    ui.selectable_value(
+                                        &mut self.media.category,
+                                        MediaCategory::Fonts,
+                                        "Fonts",
+                                    );
+                                });
+                            egui::ComboBox::from_id_salt("filmstrip_folder")
+                                .width(140.)
+                                .selected_text(if self.folder.is_empty() {
+                                    "All media"
+                                } else {
+                                    &self.folder
+                                })
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(
+                                        &mut self.folder,
+                                        String::new(),
+                                        "All media",
+                                    );
+                                    let folders = self.media_folders();
+                                    for folder in folders {
+                                        ui.selectable_value(
+                                            &mut self.folder,
+                                            folder.clone(),
+                                            folder,
+                                        );
+                                    }
+                                });
+                            ui.checkbox(&mut self.unused, "Unused");
+                            ui.add_sized(
+                                [180., ui.spacing().interact_size.y],
+                                egui::TextEdit::singleline(&mut self.search)
+                                    .hint_text("Search media")
+                                    .margin(egui::Margin::symmetric(8, 4))
+                                    .vertical_align(egui::Align::Center),
                             );
-                            ui.selectable_value(
-                                &mut self.media.category,
-                                MediaCategory::Vectors,
-                                "Vector graphics",
+                            ui.label(
+                                RichText::new("Drag to page · double-click to place or replace")
+                                    .size(11.)
+                                    .color(MUTED),
                             );
-                            ui.selectable_value(
-                                &mut self.media.category,
-                                MediaCategory::Fonts,
-                                "Fonts",
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if strip_chevron_button(
+                                        ui,
+                                        theme::Icon::ChevronDown,
+                                        "Collapse media strip",
+                                    )
+                                    .clicked()
+                                    {
+                                        self.media_strip_open = false;
+                                    }
+                                },
                             );
-                        });
-                    egui::ComboBox::from_id_salt("filmstrip_folder")
-                        .width(140.)
-                        .selected_text(if self.folder.is_empty() {
-                            "All media"
-                        } else {
-                            &self.folder
-                        })
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut self.folder, String::new(), "All media");
-                            let folders = self.media_folders();
-                            for folder in folders {
-                                ui.selectable_value(&mut self.folder, folder.clone(), folder);
-                            }
-                        });
-                    ui.checkbox(&mut self.unused, "Unused");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.search)
-                            .hint_text("Search media")
-                            .desired_width(180.),
+                        },
                     );
-                    if ui
-                        .add_enabled(self.job.is_none(), egui::Button::new("+ Import"))
-                        .clicked()
-                    {
-                        if self.media.category == MediaCategory::Fonts {
-                            self.start_media_import(super::media_import::Input::FontsDialog);
-                        } else {
-                            self.import(None);
-                        }
-                    }
-                    if ui
-                        .add_enabled(self.job.is_none(), egui::Button::new("Paste image"))
-                        .clicked()
-                    {
-                        self.paste_image();
-                    }
-                    ui.label(
-                        RichText::new("Drag to page · double-click to place or replace")
-                            .size(11.)
-                            .color(MUTED),
-                    );
+                    ui.add_space(8.);
+                    ui.separator();
                 });
-                ui.separator();
                 let fonts = self.media.category == MediaCategory::Fonts;
                 let ids = if fonts {
                     self.filtered_fonts()
@@ -1015,6 +1189,23 @@ impl ZineApp {
     }
 }
 
+fn strip_chevron_button(ui: &mut egui::Ui, icon: super::theme::Icon, tip: &str) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(26.), egui::Sense::click());
+    let visuals = ui.style().interact(&response);
+    if response.hovered() {
+        ui.painter().rect(
+            rect,
+            3.,
+            visuals.bg_fill,
+            visuals.bg_stroke,
+            egui::StrokeKind::Inside,
+        );
+    }
+    // Keep the 26 px hit target while drawing a larger chevron inside it.
+    super::theme::paint_icon(ui.painter(), rect.shrink(4.), icon, visuals.fg_stroke.color);
+    response.on_hover_text(tip)
+}
+
 fn library_filter_row(
     ui: &mut egui::Ui,
     selected: bool,
@@ -1023,7 +1214,7 @@ fn library_filter_row(
     icon: super::theme::Icon,
 ) -> egui::Response {
     let (rect, response) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 30.), egui::Sense::click());
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 34.), egui::Sense::click());
     if selected || response.hovered() {
         ui.painter().rect_filled(
             rect,

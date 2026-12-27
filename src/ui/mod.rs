@@ -97,6 +97,8 @@ pub struct ZineApp {
     hovered_group: Option<(usize, u64)>,
     page_drag: Option<usize>,
     page_press: Option<(usize, egui::Pos2)>,
+    media_strip_open: bool,
+    pending_paste_page: Option<u64>,
     asset: Option<u64>,
     textures: HashMap<u64, egui::TextureHandle>,
     thumbnails: HashMap<u64, egui::TextureHandle>,
@@ -212,6 +214,8 @@ impl ZineApp {
             hovered_group: None,
             page_drag: None,
             page_press: None,
+            media_strip_open: true,
+            pending_paste_page: None,
             asset: None,
             textures: HashMap::new(),
             thumbnails: HashMap::new(),
@@ -332,10 +336,13 @@ impl ZineApp {
     ) {
         self.importing = false;
         self.commit();
+        let pending_paste_page = self.pending_paste_page.take();
         if !assets.is_empty() || !fonts.is_empty() {
             let before = self.doc.clone();
+            let mut added_assets = Vec::new();
             for mut asset in assets {
                 asset.id = self.doc.id();
+                added_assets.push(asset.id);
                 self.doc.assets.push(asset);
             }
             for font in fonts {
@@ -354,6 +361,33 @@ impl ZineApp {
                                 "Could not merge font into the current project: {error}"
                             )),
                         });
+                    }
+                }
+            }
+            if let Some(page_id) = pending_paste_page {
+                if !added_assets.is_empty() {
+                    if let Some(page) = self.doc.pages.iter().position(|page| page.id == page_id) {
+                        self.page = page;
+                        self.canvas_scroll_to = Some(page);
+                    }
+                    for (index, id) in added_assets.iter().copied().enumerate() {
+                        self.selected = None;
+                        self.selection.clear();
+                        self.asset = Some(id);
+                        self.place_image(id);
+                        if index > 0 {
+                            if let Some(object_id) = self.selected {
+                                if let Some(object) = self.doc.pages[self.page]
+                                    .objects
+                                    .iter_mut()
+                                    .find(|object| object.id == object_id)
+                                {
+                                    let offset = index as f32 * 4.;
+                                    object.x += offset;
+                                    object.y += offset;
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1162,7 +1196,11 @@ impl eframe::App for ZineApp {
             }
         }
         if shortcuts.5 && !ctx.wants_keyboard_input() {
-            self.delete_selection();
+            if self.mode == Mode::Media {
+                self.delete_selected_assets();
+            } else {
+                self.delete_selection();
+            }
         }
         self.nudge_selection_with_keys(ctx);
         let dropped = ctx.input(|i| i.raw.dropped_files.clone());
@@ -1172,7 +1210,11 @@ impl eframe::App for ZineApp {
         self.element_shortcuts(ctx);
         let paste = ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))));
         if paste && !ctx.wants_keyboard_input() && self.editing_text.is_none() {
-            self.paste_image();
+            if self.mode == Mode::Edit {
+                self.paste_image_on_page();
+            } else {
+                self.paste_image();
+            }
         }
         if !ctx.wants_keyboard_input() && self.crop.is_some() {
             if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {

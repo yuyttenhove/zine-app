@@ -217,7 +217,7 @@ fn lucide_paths(icon: Icon) -> &'static [&'static [[f32; 2]]] {
             &[[3.0,21.0],[10.0,14.0]],
             &[[9.0,21.0],[3.0,21.0],[3.0,15.0]],
         ],
-        Icon::ChevronDown => &[
+        Icon::ChevronDown | Icon::ChevronUp => &[
             &[[6.0,9.0],[12.0,15.0],[18.0,9.0]],
         ],
         Icon::Plus => &[
