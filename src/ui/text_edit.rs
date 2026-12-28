@@ -798,60 +798,34 @@ mod tests {
         let mut app = ZineApp::new(&ctx);
         app.doc.pages[0].objects.clear();
         let id = app.doc.id();
-        app.doc.pages[0].objects.push(zine::model::Object {
-            group_id: None,
-            name: String::new(),
-            locked: false,
-            group_rotation: 0.,
-            group_name: String::new(),
+        app.doc.pages[0].objects.push(zine::model::Object::text(
             id,
-            x: 10.,
-            y: 10.,
-            width: 40.,
-            height: 20.,
-            kind: ObjectKind::Text {
-                text: String::new(),
-                size: 14.,
-                color: [15, 20, 25],
-                font: Default::default(),
-                alignment: Default::default(),
-                next_frame: None,
-                rotation: 0.,
-                underline: false,
-                box_style: Default::default(),
-                runs: Vec::new(),
-            },
-        });
+            [10., 10., 40., 20.],
+            "",
+            14.,
+            [15, 20, 25],
+        ));
         (ctx, app, id)
     }
     fn bounds() -> Rect {
         Rect::from_min_size(pos2(40., 40.), vec2(140., 50.))
     }
     fn frame(ctx: &egui::Context, app: &mut ZineApp, events: Vec<Event>) -> egui::FullOutput {
-        ctx.run(
-            RawInput {
-                screen_rect: Some(Rect::from_min_size(pos2(0., 0.), vec2(400., 300.))),
-                events,
-                ..Default::default()
-            },
-            |ctx| {
-                app.apply_text_transfer(ctx);
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    let page = app.page;
-                    let index = app
-                        .editing_text
-                        .and_then(|(_, id)| {
-                            app.doc.pages[page].objects.iter().position(|o| o.id == id)
-                        })
-                        .unwrap_or(0);
-                    app.text_on_canvas(ui, page, index, bounds(), 2.);
-                    ui.put(
-                        Rect::from_min_size(pos2(220., 40.), vec2(80., 30.)),
-                        egui::Button::new("Outside"),
-                    );
-                });
-            },
-        )
+        super::super::test_support::run_frame(ctx, [400., 300.], events, |ctx| {
+            app.apply_text_transfer(ctx);
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let page = app.page;
+                let index = app
+                    .editing_text
+                    .and_then(|(_, id)| app.doc.pages[page].objects.iter().position(|o| o.id == id))
+                    .unwrap_or(0);
+                app.text_on_canvas(ui, page, index, bounds(), 2.);
+                ui.put(
+                    Rect::from_min_size(pos2(220., 40.), vec2(80., 30.)),
+                    egui::Button::new("Outside"),
+                );
+            });
+        })
     }
     fn text(app: &ZineApp) -> &str {
         let ObjectKind::Text { text, .. } = &app.doc.pages[0].objects[0].kind else {
@@ -860,13 +834,7 @@ mod tests {
         text
     }
     fn key(key: Key) -> Event {
-        Event::Key {
-            key,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: Modifiers::NONE,
-        }
+        super::super::test_support::key_event(key)
     }
     #[test]
     fn visual_rtl_arrows_and_grapheme_delete_preserve_logical_unicode() {

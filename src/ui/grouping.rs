@@ -929,6 +929,7 @@ mod tests {
                 color: [0, 0, 0],
                 font: Default::default(),
                 alignment: Default::default(),
+                vertical_alignment: Default::default(),
                 next_frame: None,
                 rotation: 0.,
                 underline: false,
@@ -1145,15 +1146,13 @@ mod transform_tests {
         app.page = 0;
         app.mode = Mode::Edit;
         let asset_id = app.doc.id();
-        app.doc.assets.push(Asset {
-            id: asset_id,
-            name: "Landscape".into(),
-            path: "test.assets/originals/photo.jpg".into(),
-            width: 1200,
-            height: 600,
-            folder: String::new(),
-            tags: vec![],
-        });
+        app.doc.assets.push(Asset::new(
+            asset_id,
+            "Landscape",
+            "test.assets/originals/photo.jpg",
+            1200,
+            600,
+        ));
         let kinds = [
             ObjectKind::Image {
                 asset_id,
@@ -1170,6 +1169,7 @@ mod transform_tests {
                 color: [15, 25, 35],
                 font: TextFont::Sans,
                 alignment: TextAlign::Left,
+                vertical_alignment: Default::default(),
                 next_frame: None,
                 rotation: -13.,
                 underline: true,

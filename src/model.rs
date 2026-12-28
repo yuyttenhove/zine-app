@@ -84,6 +84,218 @@ pub struct Object {
     pub height: f32,
     pub kind: ObjectKind,
 }
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FrameAppearance {
+    /// Frame fill color and whether the fill is enabled. Images have no fill.
+    pub fill: Option<([u8; 3], bool)>,
+    /// Frame stroke color and width in millimeters.
+    pub stroke: Option<([u8; 3], f32)>,
+}
+
+impl ObjectKind {
+    /// Default placement for a newly imported image/vector asset.
+    pub fn image(asset_id: u64) -> Self {
+        Self::Image {
+            asset_id,
+            fit: ImageFit::Fill,
+            crop_x: 0.5,
+            crop_y: 0.5,
+            transform: None,
+            stroke: None,
+            stroke_width: default_stroke_width(),
+        }
+    }
+    pub fn text(text: impl Into<String>, size: f32, color: [u8; 3]) -> Self {
+        Self::text_with_font(text, TextFont::default(), size, color)
+    }
+    pub fn text_with_font(
+        text: impl Into<String>,
+        font: TextFont,
+        size: f32,
+        color: [u8; 3],
+    ) -> Self {
+        Self::Text {
+            text: text.into(),
+            size,
+            color,
+            font,
+            alignment: TextAlign::default(),
+            vertical_alignment: VerticalAlign::default(),
+            next_frame: None,
+            rotation: 0.,
+            underline: false,
+            box_style: TextBoxStyle::default(),
+            runs: Vec::new(),
+        }
+    }
+    pub fn rectangle(color: [u8; 3]) -> Self {
+        Self::Rectangle {
+            color,
+            fill_enabled: true,
+            stroke: None,
+            stroke_width: default_stroke_width(),
+            rotation: 0.,
+        }
+    }
+    pub fn shape(
+        shape: ShapeKind,
+        color: [u8; 3],
+        fill_enabled: bool,
+        stroke: Option<[u8; 3]>,
+        rotation: f32,
+    ) -> Self {
+        Self::Shape {
+            shape,
+            color,
+            fill_enabled,
+            stroke,
+            stroke_width: default_stroke_width(),
+            rotation,
+        }
+    }
+
+    pub fn frame_appearance(&self) -> FrameAppearance {
+        match self {
+            Self::Text { box_style, .. } => FrameAppearance {
+                fill: Some((box_style.fill, box_style.fill_enabled)),
+                stroke: box_style
+                    .stroke
+                    .map(|color| (color, box_style.stroke_width)),
+            },
+            Self::Rectangle {
+                color,
+                fill_enabled,
+                stroke,
+                stroke_width,
+                ..
+            }
+            | Self::Shape {
+                color,
+                fill_enabled,
+                stroke,
+                stroke_width,
+                ..
+            } => FrameAppearance {
+                fill: Some((*color, *fill_enabled)),
+                stroke: stroke.map(|color| (color, *stroke_width)),
+            },
+            Self::Image {
+                stroke,
+                stroke_width,
+                ..
+            } => FrameAppearance {
+                fill: None,
+                stroke: stroke.map(|color| (color, *stroke_width)),
+            },
+        }
+    }
+
+    pub fn stroke(&self) -> Option<([u8; 3], f32)> {
+        self.frame_appearance().stroke
+    }
+
+    pub fn scale_stroke_width(&mut self, factor: f32) {
+        match self {
+            Self::Text { box_style, .. } => box_style.stroke_width *= factor,
+            Self::Rectangle { stroke_width, .. }
+            | Self::Shape { stroke_width, .. }
+            | Self::Image { stroke_width, .. } => *stroke_width *= factor,
+        }
+    }
+
+    pub fn set_fill_color(&mut self, value: [u8; 3]) -> bool {
+        match self {
+            Self::Text { box_style, .. } => {
+                box_style.fill = value;
+                box_style.fill_enabled = true;
+                true
+            }
+            Self::Rectangle {
+                color,
+                fill_enabled,
+                ..
+            }
+            | Self::Shape {
+                color,
+                fill_enabled,
+                ..
+            } => {
+                *color = value;
+                *fill_enabled = true;
+                true
+            }
+            Self::Image { .. } => false,
+        }
+    }
+
+    pub fn set_stroke_color(&mut self, value: [u8; 3]) {
+        match self {
+            Self::Text { box_style, .. } => box_style.stroke = Some(value),
+            Self::Rectangle { stroke, .. }
+            | Self::Shape { stroke, .. }
+            | Self::Image { stroke, .. } => *stroke = Some(value),
+        }
+    }
+
+    /// Colors exposed in the document palette: text ink and frame fill/stroke.
+    pub fn palette_colors(&self, colors: &mut Vec<[u8; 3]>) {
+        if let Self::Text { color, .. } = self {
+            colors.push(*color);
+        }
+        let appearance = self.frame_appearance();
+        if let Some((color, true)) = appearance.fill {
+            colors.push(color);
+        }
+        if let Some((color, _)) = appearance.stroke {
+            colors.push(color);
+        }
+    }
+}
+impl Object {
+    pub fn with_kind(id: u64, [x, y, width, height]: [f32; 4], kind: ObjectKind) -> Self {
+        Self {
+            id,
+            group_id: None,
+            name: String::new(),
+            locked: false,
+            group_rotation: 0.,
+            group_name: String::new(),
+            x,
+            y,
+            width,
+            height,
+            kind,
+        }
+    }
+    pub fn text(
+        id: u64,
+        rect: [f32; 4],
+        text: impl Into<String>,
+        size: f32,
+        color: [u8; 3],
+    ) -> Self {
+        Self::with_kind(id, rect, ObjectKind::text(text, size, color))
+    }
+}
+impl Asset {
+    pub fn new(
+        id: u64,
+        name: impl Into<String>,
+        path: impl Into<String>,
+        width: u32,
+        height: u32,
+    ) -> Self {
+        Self {
+            id,
+            name: name.into(),
+            path: path.into(),
+            width,
+            height,
+            folder: String::new(),
+            tags: Vec::new(),
+        }
+    }
+}
 impl Object {
     pub fn display_name(&self) -> String {
         if !self.name.trim().is_empty() {
@@ -134,6 +346,8 @@ pub enum ObjectKind {
         font: TextFont,
         #[serde(default)]
         alignment: TextAlign,
+        #[serde(default)]
+        vertical_alignment: VerticalAlign,
         #[serde(default)]
         next_frame: Option<u64>,
         #[serde(default)]
@@ -293,6 +507,13 @@ pub enum TextAlign {
     Left,
     Center,
     Right,
+}
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub enum VerticalAlign {
+    #[default]
+    Top,
+    Center,
+    Bottom,
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 pub enum ImageFit {

@@ -1,0 +1,42 @@
+name: Manual packages
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            label: linux-x86_64
+            installer: '*.AppImage'
+          - os: windows-2022
+            label: windows-x86_64
+            installer: '*.msi'
+          - os: macos-15-intel
+            label: macos-x86_64
+            installer: '*.dmg'
+          - os: macos-15
+            label: macos-arm64
+            installer: '*.dmg'
+    runs-on: ${{ matrix.os }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '13.0'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@1.99.0
+      - name: Linux native dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y build-essential binutils patchelf pkg-config libx11-dev libxkbcommon-dev libwayland-dev libgl1-mesa-dev libegl1-mesa-dev libdbus-1-dev
+      - name: Install cargo-packager
+        run: cargo install cargo-packager --version 0.11.8 --locked
+      - name: Build package
+        run: cargo packager --release
+      - uses: actions/upload-artifact@v6
+        with:
+          name: zine-${{ matrix.label }}
+          path: target/packages/${{ matrix.installer }}
+          if-no-files-found: error
+          retention-days: 30

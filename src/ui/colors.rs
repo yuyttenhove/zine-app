@@ -23,43 +23,7 @@ impl ColorControls {
                 colors.push(color);
             }
             for object in &page.objects {
-                match object.kind {
-                    ObjectKind::Text {
-                        color, box_style, ..
-                    } => {
-                        colors.push(color);
-                        if box_style.fill_enabled {
-                            colors.push(box_style.fill);
-                        }
-                        if let Some(color) = box_style.stroke {
-                            colors.push(color);
-                        }
-                    }
-                    ObjectKind::Rectangle {
-                        color,
-                        fill_enabled,
-                        stroke,
-                        ..
-                    }
-                    | ObjectKind::Shape {
-                        color,
-                        fill_enabled,
-                        stroke,
-                        ..
-                    } => {
-                        if fill_enabled {
-                            colors.push(color);
-                        }
-                        if let Some(color) = stroke {
-                            colors.push(color);
-                        }
-                    }
-                    ObjectKind::Image { stroke, .. } => {
-                        if let Some(color) = stroke {
-                            colors.push(color);
-                        }
-                    }
-                }
+                object.kind.palette_colors(&mut colors);
             }
         }
         let mut seen = HashSet::new();
@@ -277,39 +241,16 @@ impl ZineApp {
             Target::Text(id) | Target::Fill(id) | Target::Stroke(id) => {
                 for page in &mut self.doc.pages {
                     if let Some(object) = page.objects.iter_mut().find(|o| o.id == id) {
-                        match (&mut object.kind, target) {
-                            (ObjectKind::Text { color: current, .. }, Target::Text(_)) => {
-                                *current = color
-                            }
-                            (ObjectKind::Text { box_style, .. }, Target::Fill(_)) => {
-                                box_style.fill = color;
-                                box_style.fill_enabled = true;
-                            }
-                            (ObjectKind::Text { box_style, .. }, Target::Stroke(_)) => {
-                                box_style.stroke = Some(color);
-                            }
-                            (
-                                ObjectKind::Rectangle {
-                                    color: current,
-                                    fill_enabled,
-                                    ..
+                        match target {
+                            Target::Text(_) => {
+                                if let ObjectKind::Text { color: current, .. } = &mut object.kind {
+                                    *current = color;
                                 }
-                                | ObjectKind::Shape {
-                                    color: current,
-                                    fill_enabled,
-                                    ..
-                                },
-                                Target::Fill(_),
-                            ) => {
-                                *current = color;
-                                *fill_enabled = true;
                             }
-                            (
-                                ObjectKind::Rectangle { stroke, .. }
-                                | ObjectKind::Shape { stroke, .. }
-                                | ObjectKind::Image { stroke, .. },
-                                Target::Stroke(_),
-                            ) => *stroke = Some(color),
+                            Target::Fill(_) => {
+                                object.kind.set_fill_color(color);
+                            }
+                            Target::Stroke(_) => object.kind.set_stroke_color(color),
                             _ => {}
                         }
                     }

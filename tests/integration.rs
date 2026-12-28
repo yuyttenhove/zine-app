@@ -83,6 +83,7 @@ fn portable_zine_workflow_preserves_layout_originals_recovery_and_pdf() {
             color: [30; 3],
             font: Default::default(),
             alignment: Default::default(),
+            vertical_alignment: Default::default(),
             next_frame: None,
             rotation: 0.,
             underline: false,

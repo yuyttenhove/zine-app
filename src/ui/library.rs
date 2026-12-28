@@ -13,6 +13,10 @@ pub(super) struct MediaState {
     pub strip_scroll: f32,
     pub folder_draft: String,
     pub rename: Option<(String, String)>,
+    pub selected_assets: HashSet<u64>,
+    pub asset_anchor: Option<u64>,
+    pub selected_fonts: HashSet<u64>,
+    pub font_anchor: Option<u64>,
 }
 impl Default for MediaState {
     fn default() -> Self {
@@ -22,6 +26,10 @@ impl Default for MediaState {
             strip_scroll: 0.,
             folder_draft: String::new(),
             rename: None,
+            selected_assets: HashSet::new(),
+            asset_anchor: None,
+            selected_fonts: HashSet::new(),
+            font_anchor: None,
         }
     }
 }
@@ -151,17 +159,23 @@ impl ZineApp {
             egui::Frame::new()
                 .stroke(egui::Stroke::new(1_f32, Color32::from_gray(102)))
                 .corner_radius(3.)
-                .inner_margin(egui::Margin::symmetric(8, 2))
+                .inner_margin(egui::Margin::symmetric(8, 0))
                 .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        super::theme::icon(ui, super::theme::Icon::Search, 16.);
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.search)
-                                .hint_text("Search media")
-                                .desired_width(190.)
-                                .frame(false),
-                        );
-                    });
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(216., ui.spacing().interact_size.y),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            super::theme::icon(ui, super::theme::Icon::Search, 16.);
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.search)
+                                    .hint_text("Search media")
+                                    .desired_width(190.)
+                                    .margin(egui::Margin::symmetric(2, 4))
+                                    .vertical_align(egui::Align::Center)
+                                    .frame(false),
+                            );
+                        },
+                    );
                 });
             ui.add_space(10.);
             ui.selectable_value(&mut self.unused, false, "All");
@@ -201,6 +215,21 @@ impl ZineApp {
                 } else {
                     self.import(None);
                 }
+            }
+            let selected = if self.media.category == MediaCategory::Fonts {
+                self.selected_font_ids().len()
+            } else {
+                self.selected_asset_ids().len()
+            };
+            if ui
+                .add_enabled(
+                    self.job.is_none() && selected > 0,
+                    egui::Button::new("Delete"),
+                )
+                .on_hover_text("Remove selected unused files from the media library")
+                .clicked()
+            {
+                self.delete_selected_media();
             }
         });
     }
@@ -243,6 +272,10 @@ impl ZineApp {
                 self.unused = false;
                 self.folder.clear();
                 self.asset = None;
+                self.media.selected_assets.clear();
+                self.media.asset_anchor = None;
+                self.media.selected_fonts.clear();
+                self.media.font_anchor = None;
                 self.media.font = None;
             }
         }
@@ -526,15 +559,10 @@ impl ZineApp {
         if ui.button("Place on current page").clicked() {
             self.place_image(id);
         }
-        ui.add_enabled(false, egui::Button::new("Reveal original"))
-            .on_hover_text("Coming soon");
         if usage.is_empty() && ui.button("Remove unused asset").clicked() {
             self.doc.assets.retain(|asset| asset.id != id);
             self.asset = None;
-            self.textures.remove(&id);
-            self.texture_used.remove(&id);
-            self.thumbnails.remove(&id);
-            self.thumbnail_used.remove(&id);
+            self.assets.remove_asset(id);
             self.status = "Removed from catalog. Managed original retained for recovery.".into();
         }
     }
@@ -625,7 +653,7 @@ impl ZineApp {
             })
             .collect()
     }
-    fn filtered_fonts(&self) -> Vec<u64> {
+    pub(super) fn filtered_fonts(&self) -> Vec<u64> {
         let query = self.search.to_lowercase();
         self.doc
             .fonts
@@ -657,7 +685,13 @@ impl ZineApp {
             self.status = "Select a text box in Layout, then choose this font.".into();
         }
     }
-    fn font_tile(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, id: u64, size: egui::Vec2) {
+    pub(super) fn font_tile(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        id: u64,
+        size: egui::Vec2,
+    ) {
         let Some(font) = self.doc.fonts.iter().find(|font| font.id == id).cloned() else {
             return;
         };
@@ -674,7 +708,7 @@ impl ZineApp {
             ),
             Color32::WHITE,
         );
-        if self.media.font == Some(id) {
+        if self.font_selected(id) {
             ui.painter().rect_stroke(
                 rect,
                 3.,
@@ -688,13 +722,23 @@ impl ZineApp {
             ))
             .truncate(),
         );
+        if response.secondary_clicked() && !self.font_selected(id) {
+            self.select_only_font(id);
+        }
         if response.clicked() {
-            self.media.font = Some(id);
-            self.asset = None;
+            let modifiers = ui.input(|input| input.modifiers);
+            self.select_font_with_modifiers(id, modifiers);
         }
         if response.double_clicked() {
+            self.select_only_font(id);
             self.use_library_font(ctx, id);
         }
+        response.context_menu(|ui| {
+            if ui.button("Delete").clicked() {
+                self.delete_selected_media();
+                ui.close_menu();
+            }
+        });
         response.on_hover_text(format!(
             "{}\nDouble-click to apply to selected text",
             font.postscript_name
@@ -791,7 +835,194 @@ impl ZineApp {
         }
     }
 
-    fn filtered_assets(&self) -> Vec<u64> {
+    fn selected_asset_ids(&self) -> Vec<u64> {
+        let visible: HashSet<u64> = self.filtered_assets().into_iter().collect();
+        let mut ids: Vec<u64> = self
+            .media
+            .selected_assets
+            .iter()
+            .copied()
+            .filter(|id| visible.contains(id))
+            .collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    fn asset_selected(&self, id: u64) -> bool {
+        self.media.selected_assets.contains(&id)
+            || (self.media.selected_assets.is_empty() && self.asset == Some(id))
+    }
+
+    fn select_only_asset(&mut self, id: u64) {
+        self.media.selected_assets.clear();
+        self.media.selected_assets.insert(id);
+        self.media.asset_anchor = Some(id);
+        self.asset = Some(id);
+    }
+
+    fn select_asset_with_modifiers(&mut self, id: u64, modifiers: egui::Modifiers) {
+        let toggle = modifiers.ctrl || modifiers.command;
+        if modifiers.shift {
+            let ordered = self.filtered_assets();
+            let anchor = self.media.asset_anchor.unwrap_or(id);
+            if let (Some(a), Some(b)) = (
+                ordered.iter().position(|candidate| *candidate == anchor),
+                ordered.iter().position(|candidate| *candidate == id),
+            ) {
+                if !toggle {
+                    self.media.selected_assets.clear();
+                }
+                for selected in &ordered[a.min(b)..=a.max(b)] {
+                    self.media.selected_assets.insert(*selected);
+                }
+            } else if !toggle {
+                self.media.selected_assets.clear();
+                self.media.selected_assets.insert(id);
+            }
+            self.asset = Some(id);
+        } else if toggle {
+            if !self.media.selected_assets.remove(&id) {
+                self.media.selected_assets.insert(id);
+                self.asset = Some(id);
+            } else {
+                self.asset = self.media.selected_assets.iter().copied().min();
+            }
+            self.media.asset_anchor = Some(id);
+        } else {
+            self.select_only_asset(id);
+        }
+    }
+
+    pub(super) fn delete_selected_assets(&mut self) {
+        let selected = self.selected_asset_ids();
+        if selected.is_empty() {
+            return;
+        }
+        let mut removed = 0;
+        let mut kept = 0;
+        for id in selected {
+            if self.doc.usage(id).is_empty() {
+                self.doc.assets.retain(|asset| asset.id != id);
+                self.assets.remove_asset(id);
+                removed += 1;
+            } else {
+                kept += 1;
+            }
+        }
+        self.media.selected_assets.clear();
+        self.media.asset_anchor = None;
+        self.asset = None;
+        self.status = match (removed, kept) {
+            (removed, 0) => {
+                format!("Removed {removed} unused image(s) from the media library.")
+            }
+            (0, kept) => {
+                format!("{kept} selected image(s) are used in the document and were kept.")
+            }
+            (removed, kept) => format!(
+                "Removed {removed} unused image(s); kept {kept} image(s) used in the document."
+            ),
+        };
+    }
+
+    fn selected_font_ids(&self) -> Vec<u64> {
+        let visible: HashSet<u64> = self.filtered_fonts().into_iter().collect();
+        let mut ids: Vec<u64> = self
+            .media
+            .selected_fonts
+            .iter()
+            .copied()
+            .filter(|id| visible.contains(id))
+            .collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    fn font_selected(&self, id: u64) -> bool {
+        self.media.selected_fonts.contains(&id)
+            || (self.media.selected_fonts.is_empty() && self.media.font == Some(id))
+    }
+
+    fn select_only_font(&mut self, id: u64) {
+        self.media.selected_fonts.clear();
+        self.media.selected_fonts.insert(id);
+        self.media.font_anchor = Some(id);
+        self.media.font = Some(id);
+        self.asset = None;
+    }
+
+    fn select_font_with_modifiers(&mut self, id: u64, modifiers: egui::Modifiers) {
+        let toggle = modifiers.ctrl || modifiers.command;
+        if modifiers.shift {
+            let ordered = self.filtered_fonts();
+            let anchor = self.media.font_anchor.unwrap_or(id);
+            if let (Some(a), Some(b)) = (
+                ordered.iter().position(|candidate| *candidate == anchor),
+                ordered.iter().position(|candidate| *candidate == id),
+            ) {
+                if !toggle {
+                    self.media.selected_fonts.clear();
+                }
+                for selected in &ordered[a.min(b)..=a.max(b)] {
+                    self.media.selected_fonts.insert(*selected);
+                }
+            } else if !toggle {
+                self.media.selected_fonts.clear();
+                self.media.selected_fonts.insert(id);
+            }
+            self.media.font = Some(id);
+        } else if toggle {
+            if !self.media.selected_fonts.remove(&id) {
+                self.media.selected_fonts.insert(id);
+                self.media.font = Some(id);
+            } else {
+                self.media.font = self.media.selected_fonts.iter().copied().min();
+            }
+            self.media.font_anchor = Some(id);
+        } else {
+            self.select_only_font(id);
+        }
+        self.asset = None;
+    }
+
+    pub(super) fn delete_selected_fonts(&mut self) {
+        let selected = self.selected_font_ids();
+        if selected.is_empty() {
+            return;
+        }
+        let mut removed = 0;
+        let mut kept = 0;
+        for id in selected {
+            if self.font_usage(id).is_empty() {
+                self.doc.fonts.retain(|font| font.id != id);
+                if self.media.font == Some(id) {
+                    self.media.font = None;
+                }
+                removed += 1;
+            } else {
+                kept += 1;
+            }
+        }
+        self.media.selected_fonts.clear();
+        self.media.font_anchor = None;
+        self.status = match (removed, kept) {
+            (removed, 0) => format!("Removed {removed} unused font(s) from the media library."),
+            (0, kept) => format!("{kept} selected font(s) are used in the document and were kept."),
+            (removed, kept) => format!(
+                "Removed {removed} unused font(s); kept {kept} font(s) used in the document."
+            ),
+        };
+    }
+
+    pub(super) fn delete_selected_media(&mut self) {
+        if self.media.category == MediaCategory::Fonts {
+            self.delete_selected_fonts();
+        } else {
+            self.delete_selected_assets();
+        }
+    }
+
+    pub(super) fn filtered_assets(&self) -> Vec<u64> {
         let q = self.search.to_lowercase();
         self.doc
             .assets
@@ -812,7 +1043,7 @@ impl ZineApp {
             .collect()
     }
 
-    fn asset_tile(
+    pub(super) fn asset_tile(
         &mut self,
         ui: &mut egui::Ui,
         ctx: &egui::Context,
@@ -820,18 +1051,20 @@ impl ZineApp {
         size: egui::Vec2,
         film: bool,
     ) {
-        let selected = self.asset == Some(id);
+        let selected = self.asset_selected(id);
         let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
         ui.painter().rect_filled(rect, 2., Color32::from_gray(30));
         if let Some(texture) = self.thumbnail(ctx, id) {
             let image_size = texture.size_vec2();
-            let scale = (size.x / image_size.x).max(size.y / image_size.y);
-            let uv_size = size / (image_size * scale);
-            let uv = egui::Rect::from_min_max(
-                egui::pos2((1. - uv_size.x) / 2., (1. - uv_size.y) / 2.),
-                egui::pos2((1. + uv_size.x) / 2., (1. + uv_size.y) / 2.),
+            // Show the complete image at its native aspect ratio inside the tile.
+            let scale = (size.x / image_size.x).min(size.y / image_size.y);
+            let preview_rect = egui::Rect::from_center_size(rect.center(), image_size * scale);
+            ui.painter().image(
+                texture.id(),
+                preview_rect,
+                egui::Rect::from_min_max(egui::pos2(0., 0.), egui::pos2(1., 1.)),
+                Color32::WHITE,
             );
-            ui.painter().image(texture.id(), rect, uv, Color32::WHITE);
         } else {
             ui.painter().text(
                 rect.center(),
@@ -871,13 +1104,23 @@ impl ZineApp {
             ui.painter()
                 .galley(badge.min + egui::vec2(6., 3.), galley, Color32::WHITE);
         }
+        if response.secondary_clicked() && !self.asset_selected(id) {
+            self.select_only_asset(id);
+        }
         if response.clicked() {
-            self.asset = Some(id);
+            let modifiers = ui.input(|input| input.modifiers);
+            self.select_asset_with_modifiers(id, modifiers);
         }
         if response.double_clicked() {
-            self.asset = Some(id);
+            self.select_only_asset(id);
             self.place_image(id);
         }
+        response.context_menu(|ui| {
+            if ui.button("Delete").clicked() {
+                self.delete_selected_assets();
+                ui.close_menu();
+            }
+        });
         response.dnd_set_drag_payload(id);
         if let Some(a) = self.doc.assets.iter().find(|a| a.id == id) {
             ui.add_sized(
@@ -886,132 +1129,6 @@ impl ZineApp {
                     .truncate(),
             );
         }
-    }
-
-    pub(super) fn filmstrip(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::bottom("filmstrip")
-            .exact_height(173.)
-            .show(ctx, |ui| {
-                if ui.rect_contains_pointer(ui.max_rect())
-                    && !ui.input(|i| i.modifiers.ctrl || i.modifiers.command)
-                {
-                    let delta = ui.input_mut(|i| {
-                        let delta = i.smooth_scroll_delta.x + i.smooth_scroll_delta.y;
-                        i.smooth_scroll_delta = egui::Vec2::ZERO;
-                        delta
-                    });
-                    self.media.strip_scroll = (self.media.strip_scroll - delta).max(0.);
-                }
-
-                ui.horizontal(|ui| {
-                    ui.strong("Project media");
-                    egui::ComboBox::from_id_salt("strip-media-category")
-                        .width(110.)
-                        .selected_text(match self.media.category {
-                            MediaCategory::Images => "Images",
-                            MediaCategory::Vectors => "Vector graphics",
-                            MediaCategory::Fonts => "Fonts",
-                        })
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(
-                                &mut self.media.category,
-                                MediaCategory::Images,
-                                "Images",
-                            );
-                            ui.selectable_value(
-                                &mut self.media.category,
-                                MediaCategory::Vectors,
-                                "Vector graphics",
-                            );
-                            ui.selectable_value(
-                                &mut self.media.category,
-                                MediaCategory::Fonts,
-                                "Fonts",
-                            );
-                        });
-                    egui::ComboBox::from_id_salt("filmstrip_folder")
-                        .width(140.)
-                        .selected_text(if self.folder.is_empty() {
-                            "All media"
-                        } else {
-                            &self.folder
-                        })
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut self.folder, String::new(), "All media");
-                            let folders = self.media_folders();
-                            for folder in folders {
-                                ui.selectable_value(&mut self.folder, folder.clone(), folder);
-                            }
-                        });
-                    ui.checkbox(&mut self.unused, "Unused");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.search)
-                            .hint_text("Search media")
-                            .desired_width(180.),
-                    );
-                    if ui
-                        .add_enabled(self.job.is_none(), egui::Button::new("+ Import"))
-                        .clicked()
-                    {
-                        if self.media.category == MediaCategory::Fonts {
-                            self.start_media_import(super::media_import::Input::FontsDialog);
-                        } else {
-                            self.import(None);
-                        }
-                    }
-                    if ui
-                        .add_enabled(self.job.is_none(), egui::Button::new("Paste image"))
-                        .clicked()
-                    {
-                        self.paste_image();
-                    }
-                    ui.label(
-                        RichText::new("Drag to page · double-click to place or replace")
-                            .size(11.)
-                            .color(MUTED),
-                    );
-                });
-                ui.separator();
-                let fonts = self.media.category == MediaCategory::Fonts;
-                let ids = if fonts {
-                    self.filtered_fonts()
-                } else {
-                    self.filtered_assets()
-                };
-                let strip = egui::ScrollArea::horizontal()
-                    .id_salt("project-media-strip")
-                    .horizontal_scroll_offset(self.media.strip_scroll)
-                    .show_viewport(ui, |ui, viewport| {
-                        let stride = 140.;
-                        ui.set_min_size(egui::vec2(ids.len() as f32 * stride, 112.));
-                        let first = (viewport.left() / stride).floor().max(0.) as usize;
-                        let last = ((viewport.right() / stride).ceil() as usize).min(ids.len());
-                        let origin = ui.min_rect().min;
-                        for (index, id) in ids.iter().enumerate().take(last).skip(first) {
-                            let rect = egui::Rect::from_min_size(
-                                origin + egui::vec2(index as f32 * stride, 0.),
-                                egui::vec2(132., 112.),
-                            );
-                            let mut tile = ui.new_child(
-                                egui::UiBuilder::new()
-                                    .max_rect(rect)
-                                    .layout(egui::Layout::top_down(egui::Align::Min)),
-                            );
-                            if fonts {
-                                self.font_tile(&mut tile, ctx, *id, egui::vec2(132., 90.));
-                            } else {
-                                self.asset_tile(&mut tile, ctx, *id, egui::vec2(132., 90.), true);
-                            }
-                        }
-                        if ids.is_empty() {
-                            ui.label(
-                                RichText::new("Import, drop, or paste photographs to begin.")
-                                    .color(MUTED),
-                            );
-                        }
-                    });
-                self.media.strip_scroll = strip.state.offset.x;
-            });
     }
 }
 
@@ -1023,7 +1140,7 @@ fn library_filter_row(
     icon: super::theme::Icon,
 ) -> egui::Response {
     let (rect, response) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 30.), egui::Sense::click());
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 34.), egui::Sense::click());
     if selected || response.hovered() {
         ui.painter().rect_filled(
             rect,
@@ -1067,22 +1184,14 @@ mod drag_preview_tests {
         let ctx = egui::Context::default();
         let mut app = ZineApp::new(&ctx);
         let id = app.doc.id();
-        app.doc.assets.push(Asset {
+        app.doc.assets.push(Asset::new(
             id,
-            name: "Landscape".into(),
-            path: "media/landscape.png".into(),
-            width: 1200,
-            height: 800,
-            folder: String::new(),
-            tags: vec![],
-        });
-        let texture = ctx.load_texture(
-            "drag-test",
-            egui::ColorImage::new([12, 8], Color32::GREEN),
-            egui::TextureOptions::LINEAR,
-        );
-        let texture_id = texture.id();
-        app.textures.insert(id, texture);
+            "Landscape",
+            "media/landscape.png",
+            1200,
+            800,
+        ));
+        let texture_id = app.assets.insert_page_texture(&ctx, id);
         let render = |app: &mut ZineApp, pos: egui::Pos2, pressed: Option<bool>| {
             let mut events = vec![egui::Event::PointerMoved(pos)];
             if let Some(pressed) = pressed {
@@ -1147,9 +1256,7 @@ mod drag_preview_tests {
 mod media_folder_tests {
     use super::*;
     fn fixture() -> ZineApp {
-        let mut app = ZineApp::new(&egui::Context::default());
-        app.doc = Document::default();
-        app.path = None;
+        let mut app = super::super::test_support::blank_app(&egui::Context::default());
         for (index, extension) in ["jpg", "png", "svg"].into_iter().enumerate() {
             let id = app.doc.id();
             app.doc.assets.push(Asset {

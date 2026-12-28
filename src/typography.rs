@@ -2,7 +2,7 @@
 //!
 //! Layout coordinates are millimeters. Text ranges are UTF-8 byte offsets into
 //! the root frame's story; linked frames own their geometry and typography.
-use crate::model::{Document, Object, ObjectKind, TextAlign, TextFont, TextRun};
+use crate::model::{Document, Object, ObjectKind, TextAlign, TextFont, TextRun, VerticalAlign};
 use std::collections::{HashMap, HashSet};
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -217,6 +217,29 @@ pub fn layout_rich_frame(
     width: f32,
     height: f32,
 ) -> FrameLayout {
+    layout_rich_frame_aligned(
+        text,
+        offset,
+        base,
+        runs,
+        alignment,
+        VerticalAlign::Top,
+        width,
+        height,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn layout_rich_frame_aligned(
+    text: &str,
+    offset: usize,
+    base: TextStyle,
+    runs: &[TextRun],
+    alignment: TextAlign,
+    vertical: VerticalAlign,
+    width: f32,
+    height: f32,
+) -> FrameLayout {
     let mut result = FrameLayout {
         start: offset,
         end: offset,
@@ -352,6 +375,18 @@ pub fn layout_rich_frame(
     }
     result.end = cursor;
     result.overflow = cursor < text.len();
+    if !result.overflow {
+        let offset = match vertical {
+            VerticalAlign::Top => 0.,
+            VerticalAlign::Center => (height - y) / 2.,
+            VerticalAlign::Bottom => height - y,
+        }
+        .max(0.);
+        for line in &mut result.lines {
+            line.y += offset;
+            line.baseline += offset;
+        }
+    }
     result
 }
 /// Empty placeholders never become content; exhausted linked boxes stay blank.
@@ -602,6 +637,7 @@ pub fn layout_document(document: &Document) -> HashMap<u64, FrameLayout> {
                 size,
                 font,
                 alignment,
+                vertical_alignment,
                 next_frame,
                 underline,
                 ..
@@ -609,7 +645,7 @@ pub fn layout_document(document: &Document) -> HashMap<u64, FrameLayout> {
             else {
                 break;
             };
-            let mut layout = layout_rich_frame(
+            let mut layout = layout_rich_frame_aligned(
                 text,
                 cursor,
                 TextStyle {
@@ -619,6 +655,7 @@ pub fn layout_document(document: &Document) -> HashMap<u64, FrameLayout> {
                 },
                 runs,
                 alignment,
+                vertical_alignment,
                 frame.width,
                 frame.height,
             );
@@ -751,6 +788,7 @@ mod tests {
                 color: [0; 3],
                 font,
                 alignment: TextAlign::Left,
+                vertical_alignment: VerticalAlign::default(),
                 next_frame: None,
                 rotation: 0.,
                 underline: false,

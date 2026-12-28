@@ -34,6 +34,28 @@ fn paint_color(ops: &mut Vec<Operation>, pipeline: &ColorPipeline, rgb: [u8; 3])
     }
 }
 
+fn paint_stroke_color(ops: &mut Vec<Operation>, pipeline: &ColorPipeline, rgb: [u8; 3]) {
+    if pipeline.is_cmyk() {
+        ops.push(op("CS", vec![Object::Name(b"CS1".to_vec())]));
+        ops.push(op("SCN", nums(&pipeline.color(rgb))));
+    } else {
+        ops.push(op("RG", nums(&pipeline.color(rgb))));
+    }
+}
+
+fn paint_stroke(
+    ops: &mut Vec<Operation>,
+    pipeline: &ColorPipeline,
+    stroke: Option<([u8; 3], f32)>,
+) -> bool {
+    let Some((rgb, width)) = stroke else {
+        return false;
+    };
+    paint_stroke_color(ops, pipeline, rgb);
+    ops.push(op("w", nums(&[width * PT])));
+    true
+}
+
 fn validate(doc: &Document) -> Result<(), String> {
     crate::fonts::validate_document(doc)?;
     crate::fonts::register_document(doc)?;
@@ -627,32 +649,25 @@ pub fn export_pdf_with_progress(
                     ));
                 }
             }
-            if let ObjectKind::Text { box_style, .. } = object.kind {
+            if matches!(object.kind, ObjectKind::Text { .. }) {
+                let appearance = object.kind.frame_appearance();
+                let (fill, fill_enabled) = match appearance.fill {
+                    Some((fill, enabled)) => (fill, enabled),
+                    None => ([0; 3], false),
+                };
                 // Paint the frame before installing the text-only clip, so the
                 // centered outline remains visible outside the glyph bounds.
-                if box_style.fill_enabled {
-                    paint_color(&mut ops, &pipeline, box_style.fill);
+                if fill_enabled {
+                    paint_color(&mut ops, &pipeline, fill);
                 }
-                if let Some(rgb) = box_style.stroke {
-                    if pipeline.is_cmyk() {
-                        ops.push(op("CS", vec![Object::Name(b"CS1".to_vec())]));
-                        ops.push(op("SCN", nums(&pipeline.color(rgb))));
-                    } else {
-                        ops.push(op("RG", nums(&pipeline.color(rgb))));
-                    }
-                    ops.push(op("w", nums(&[box_style.stroke_width * PT])));
-                }
-                if box_style.fill_enabled || box_style.stroke.is_some() {
+                let has_stroke = paint_stroke(&mut ops, &pipeline, appearance.stroke);
+                if fill_enabled || has_stroke {
                     ops.push(op("re", nums(&[x, y, w, h])));
                     ops.push(op(
-                        if box_style.fill_enabled {
-                            if box_style.stroke.is_some() {
-                                "B"
-                            } else {
-                                "f"
-                            }
-                        } else {
-                            "S"
+                        match (fill_enabled, has_stroke) {
+                            (true, true) => "B",
+                            (true, false) => "f",
+                            _ => "S",
                         },
                         vec![],
                     ));
@@ -665,15 +680,11 @@ pub fn export_pdf_with_progress(
                 ObjectKind::Rectangle {
                     color: rgb,
                     fill_enabled,
-                    stroke,
-                    stroke_width,
                     ..
                 }
                 | ObjectKind::Shape {
                     color: rgb,
                     fill_enabled,
-                    stroke,
-                    stroke_width,
                     ..
                 } => {
                     let line = matches!(
@@ -687,15 +698,7 @@ pub fn export_pdf_with_progress(
                     if fill_enabled {
                         paint_color(&mut ops, &pipeline, *rgb);
                     }
-                    if let Some(rgb) = stroke {
-                        if pipeline.is_cmyk() {
-                            ops.push(op("CS", vec![Object::Name(b"CS1".to_vec())]));
-                            ops.push(op("SCN", nums(&pipeline.color(*rgb))));
-                        } else {
-                            ops.push(op("RG", nums(&pipeline.color(*rgb))));
-                        }
-                        ops.push(op("w", nums(&[*stroke_width * PT])));
-                    }
+                    let has_stroke = paint_stroke(&mut ops, &pipeline, object.kind.stroke());
                     match object.kind {
                         ObjectKind::Shape {
                             shape: crate::model::ShapeKind::Ellipse,
@@ -726,26 +729,16 @@ pub fn export_pdf_with_progress(
                         _ => ops.push(op("re", nums(&[x, y, w, h]))),
                     }
                     ops.push(op(
-                        if fill_enabled {
-                            if stroke.is_some() {
-                                "B"
-                            } else {
-                                "f"
-                            }
-                        } else if stroke.is_some() {
-                            "S"
-                        } else {
-                            "n"
+                        match (fill_enabled, has_stroke) {
+                            (true, true) => "B",
+                            (true, false) => "f",
+                            (false, true) => "S",
+                            (false, false) => "n",
                         },
                         vec![],
                     ));
                 }
-                ObjectKind::Image {
-                    asset_id,
-                    stroke,
-                    stroke_width,
-                    ..
-                } => {
+                ObjectKind::Image { asset_id, .. } => {
                     let (id, _, _) = images[asset_id];
                     let asset = doc
                         .assets
@@ -758,14 +751,7 @@ pub fn export_pdf_with_progress(
                     if corners.iter().flatten().any(|v| !v.is_finite()) {
                         return Err(format!("Image {} has invalid geometry.", object.id));
                     }
-                    if let Some(rgb) = stroke {
-                        if pipeline.is_cmyk() {
-                            ops.push(op("CS", vec![Object::Name(b"CS1".to_vec())]));
-                            ops.push(op("SCN", nums(&pipeline.color(*rgb))));
-                        } else {
-                            ops.push(op("RG", nums(&pipeline.color(*rgb))));
-                        }
-                        ops.push(op("w", nums(&[*stroke_width * PT])));
+                    if paint_stroke(&mut ops, &pipeline, object.kind.stroke()) {
                         for (i, corner) in corners.iter().enumerate() {
                             ops.push(op(
                                 if i == 0 { "m" } else { "l" },
@@ -1143,6 +1129,7 @@ mod tests {
                 color: [20; 3],
                 font: Default::default(),
                 alignment: Default::default(),
+                vertical_alignment: Default::default(),
                 next_frame: None,
                 rotation: 0.,
                 underline: false,
@@ -1257,6 +1244,7 @@ mod tests {
                 size: 14.,
                 font: TextFont::Sans,
                 alignment: crate::model::TextAlign::Left,
+                vertical_alignment: Default::default(),
                 color: [20; 3],
                 next_frame: None,
                 rotation: 0.,
@@ -1344,15 +1332,8 @@ mod tests {
             .save(dir.path().join("photo.png"))
             .unwrap();
         let mut doc = example();
-        doc.assets.push(Asset {
-            id: 200,
-            name: "photo.png".into(),
-            path: "photo.png".into(),
-            width: 40,
-            height: 20,
-            folder: String::new(),
-            tags: vec![],
-        });
+        doc.assets
+            .push(Asset::new(200, "photo.png", "photo.png", 40, 20));
         doc.pages[0].objects.push(Frame {
             group_id: None,
             name: String::new(),
@@ -1393,15 +1374,8 @@ mod tests {
     }
     fn transformed_image_doc(transform: Option<ImageTransform>) -> Document {
         let mut doc = example();
-        doc.assets.push(Asset {
-            id: 200,
-            name: "photo.png".into(),
-            path: "photo.png".into(),
-            width: 40,
-            height: 20,
-            folder: String::new(),
-            tags: vec![],
-        });
+        doc.assets
+            .push(Asset::new(200, "photo.png", "photo.png", 40, 20));
         doc.pages[0].objects = vec![Frame {
             group_id: None,
             name: String::new(),
@@ -1801,15 +1775,8 @@ mod tests {
         assert!(export_pdf(&doc, &project, &output).is_err());
         assert_eq!(std::fs::read(&output).unwrap(), b"previous PDF sentinel");
         doc = example();
-        doc.assets.push(Asset {
-            id: 200,
-            name: "original".into(),
-            path: "original.png".into(),
-            width: 40,
-            height: 20,
-            folder: String::new(),
-            tags: vec![],
-        });
+        doc.assets
+            .push(Asset::new(200, "original", "original.png", 40, 20));
         let original = dir.path().join("original.png");
         std::fs::write(&original, b"original sentinel").unwrap();
         assert!(export_pdf(&doc, &project, &original).is_err());

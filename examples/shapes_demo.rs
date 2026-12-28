@@ -34,15 +34,13 @@ fn main() -> Result<(), String> {
     doc.pages.truncate(1);
     doc.settings.facing = false;
     let asset_id = doc.id();
-    doc.assets.push(Asset {
-        id: asset_id,
-        name: "Asymmetric color blocks".into(),
-        path: "asymmetric-source.png".into(),
-        width: 900,
-        height: 600,
-        folder: String::new(),
-        tags: vec![],
-    });
+    doc.assets.push(Asset::new(
+        asset_id,
+        "Asymmetric color blocks",
+        "asymmetric-source.png",
+        900,
+        600,
+    ));
     let id = doc.id();
     let mut photo = Object {
         id,
@@ -55,15 +53,7 @@ fn main() -> Result<(), String> {
         y: 145.,
         width: 112.,
         height: 54.,
-        kind: ObjectKind::Image {
-            asset_id,
-            fit: ImageFit::Fill,
-            crop_x: 0.5,
-            crop_y: 0.5,
-            transform: None,
-            stroke: None,
-            stroke_width: 0.3,
-        },
+        kind: ObjectKind::image(asset_id),
     };
     let mut geometry = ImageGeometry::resolve(&photo, &doc.assets[0]).unwrap();
     geometry.mirror_source(true);
@@ -87,6 +77,7 @@ fn main() -> Result<(), String> {
             color: [35, 53, 64],
             font: TextFont::SansBold,
             alignment: TextAlign::Center,
+            vertical_alignment: Default::default(),
             next_frame: None,
             rotation: 0.,
             underline: false,

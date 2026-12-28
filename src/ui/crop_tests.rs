@@ -1,4 +1,5 @@
 //! Pointer-level regression tests for the native editor, without a graphics backend.
+use super::test_support::{pointer_button, run_frame_with_modifiers};
 use super::*;
 use egui::{pos2, vec2, Event, Modifiers, PointerButton, RawInput, Rect};
 
@@ -11,37 +12,21 @@ fn fixture(fit: ImageFit) -> (egui::Context, ZineApp) {
     app.doc.settings.width = 500.;
     app.doc.settings.height = 500.;
     let asset_id = app.doc.id();
-    app.doc.assets.push(Asset {
-        id: asset_id,
-        name: "Landscape".into(),
-        path: "media/landscape.png".into(),
-        width: 1200,
-        height: 600,
-        folder: String::new(),
-        tags: vec![],
-    });
+    app.doc.assets.push(Asset::new(
+        asset_id,
+        "Landscape",
+        "media/landscape.png",
+        1200,
+        600,
+    ));
     let id = app.doc.id();
-    app.doc.pages[0].objects.push(Object {
-        group_id: None,
-        name: String::new(),
-        locked: false,
-        group_rotation: 0.,
-        group_name: String::new(),
-        id,
-        x: 60.,
-        y: 80.,
-        width: 100.,
-        height: 100.,
-        kind: ObjectKind::Image {
-            asset_id,
-            fit,
-            crop_x: 0.5,
-            crop_y: 0.5,
-            transform: None,
-            stroke: None,
-            stroke_width: 0.3,
-        },
-    });
+    let mut kind = ObjectKind::image(asset_id);
+    if let ObjectKind::Image { fit: image_fit, .. } = &mut kind {
+        *image_fit = fit;
+    }
+    app.doc.pages[0]
+        .objects
+        .push(Object::with_kind(id, [60., 80., 100., 100.], kind));
     app.page = 0;
     app.selected = Some(id);
     app.path = None;
@@ -58,13 +43,7 @@ fn frame_modifiers(
     events: Vec<Event>,
     modifiers: Modifiers,
 ) {
-    let input = RawInput {
-        modifiers,
-        screen_rect: Some(Rect::from_min_size(pos2(0., 0.), vec2(900., 700.))),
-        events,
-        ..Default::default()
-    };
-    let _ = ctx.run(input, |ctx| {
+    let _ = run_frame_with_modifiers(ctx, [900., 700.], events, modifiers, |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
             let paper = Rect::from_min_size(pos2(50., 50.), vec2(500., 500.));
             app.draw_objects(ui, ctx, 0, paper, 1.);
@@ -75,27 +54,9 @@ fn frame_modifiers(
 
 fn drag(ctx: &egui::Context, app: &mut ZineApp, from: egui::Pos2, to: egui::Pos2) {
     frame(ctx, app, vec![Event::PointerMoved(from)]);
-    frame(
-        ctx,
-        app,
-        vec![Event::PointerButton {
-            pos: from,
-            button: PointerButton::Primary,
-            pressed: true,
-            modifiers: Modifiers::NONE,
-        }],
-    );
+    frame(ctx, app, vec![pointer_button(from, true)]);
     frame(ctx, app, vec![Event::PointerMoved(to)]);
-    frame(
-        ctx,
-        app,
-        vec![Event::PointerButton {
-            pos: to,
-            button: PointerButton::Primary,
-            pressed: false,
-            modifiers: Modifiers::NONE,
-        }],
-    );
+    frame(ctx, app, vec![pointer_button(to, false)]);
 }
 
 fn geometry(app: &ZineApp) -> ImageGeometry {
@@ -361,6 +322,7 @@ fn text_box_rotation_gesture_and_rotated_resize_keep_font_and_story() {
         color: [20; 3],
         font: TextFont::Sans,
         alignment: TextAlign::Center,
+        vertical_alignment: Default::default(),
         next_frame: None,
         rotation: 0.,
         underline: false,
@@ -446,6 +408,7 @@ fn fast_rotated_text_drag_retains_press_when_pointer_leaves_frame() {
         color: [0; 3],
         font: TextFont::Sans,
         alignment: TextAlign::Left,
+        vertical_alignment: Default::default(),
         next_frame: None,
         rotation: 30.,
         underline: false,
@@ -476,6 +439,7 @@ fn rotated_text_paint_clips_font_mesh_before_rotating() {
         color: [20; 3],
         font: TextFont::SansBold,
         alignment: TextAlign::Left,
+        vertical_alignment: Default::default(),
         next_frame: None,
         rotation: 30.,
         underline: false,
@@ -592,6 +556,7 @@ fn selection_controls_extend_beyond_page_bleed_while_artwork_stays_clipped() {
                 color: [20; 3],
                 font: TextFont::Sans,
                 alignment: TextAlign::Left,
+                vertical_alignment: Default::default(),
                 next_frame: None,
                 rotation: 20.,
                 underline: false,

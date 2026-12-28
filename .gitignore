@@ -7,3 +7,5 @@ __pycache__/
 docs
 design
 AGENTS.md
+
+.cargo

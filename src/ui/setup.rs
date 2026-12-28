@@ -108,17 +108,6 @@ impl ZineApp {
                     ui.end_row();
                 }
             });
-        ui.horizontal(|ui| {
-            ui.add_space(210.);
-            super::theme::icon_button(
-                ui,
-                super::theme::Icon::Link,
-                28.,
-                false,
-                false,
-                "Link margins · coming soon",
-            );
-        });
         ui.add_space(8.);
         ui.separator();
         ui.horizontal(|ui| {
@@ -133,20 +122,6 @@ impl ZineApp {
             ui.add_sized([104., 30.], egui::Label::new("Background"));
             self.colors
                 .picker(ui, &mut settings.background, colors::Target::Document);
-        });
-        ui.add_space(8.);
-        ui.horizontal(|ui| {
-            ui.add_sized([104., 30.], egui::Label::new("Units"));
-            ui.add_enabled_ui(false, |ui| {
-                egui::ComboBox::from_id_salt("units")
-                    .selected_text("Millimeters")
-                    .width(120.)
-                    .show_ui(ui, |ui| {
-                        ui.label("Inches");
-                    });
-            })
-            .response
-            .on_hover_text("Additional measurement units are coming soon");
         });
         self.print_output_controls(ui);
     }

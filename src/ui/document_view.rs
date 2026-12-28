@@ -436,15 +436,9 @@ mod tests {
         app.path = None;
         app.doc = Document::default();
         let asset_id = app.doc.id();
-        app.doc.assets.push(Asset {
-            id: asset_id,
-            name: "test".into(),
-            path: "media/test.png".into(),
-            width: 1200,
-            height: 800,
-            folder: String::new(),
-            tags: vec![],
-        });
+        app.doc
+            .assets
+            .push(Asset::new(asset_id, "test", "media/test.png", 1200, 800));
         let point = pos2(130., 160.);
         drop_frame(&mut app, &ctx, point, None, None);
         drop_frame(&mut app, &ctx, point, Some(true), Some(asset_id));
@@ -547,7 +541,7 @@ mod tests {
 #[cfg(test)]
 mod interaction_tests {
     use super::*;
-    use egui::{Event, Modifiers, PointerButton};
+    use egui::{Event, Modifiers};
 
     fn frame(ctx: &egui::Context, app: &mut ZineApp, events: Vec<Event>) {
         frame_with_modifiers(ctx, app, events, Modifiers::NONE);
@@ -559,13 +553,11 @@ mod interaction_tests {
         modifiers: Modifiers,
     ) {
         let before = app.doc.clone();
-        let _ = ctx.run(
-            egui::RawInput {
-                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(800., 600.))),
-                events,
-                modifiers,
-                ..Default::default()
-            },
+        let _ = super::super::test_support::run_frame_with_modifiers(
+            ctx,
+            [800., 600.],
+            events,
+            modifiers,
             |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| app.document_view(ui, ctx));
             },
@@ -573,12 +565,7 @@ mod interaction_tests {
         app.finish_tracking(before);
     }
     fn pointer(pos: egui::Pos2, pressed: bool) -> Event {
-        Event::PointerButton {
-            pos,
-            button: PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        }
+        super::super::test_support::pointer_button(pos, pressed)
     }
     fn space(pressed: bool) -> Event {
         Event::Key {
@@ -795,15 +782,9 @@ mod interaction_tests {
                 page.objects.clear();
             }
             let asset = app.doc.id();
-            app.doc.assets.push(Asset {
-                id: asset,
-                name: "test".into(),
-                path: "media/test.png".into(),
-                width: 200,
-                height: 200,
-                folder: String::new(),
-                tags: vec![],
-            });
+            app.doc
+                .assets
+                .push(Asset::new(asset, "test", "media/test.png", 200, 200));
             let id = app.doc.id();
             let object_kind = match kind {
                 1 => ObjectKind::Image {
@@ -824,6 +805,7 @@ mod interaction_tests {
                     color: [0; 3],
                     font: Default::default(),
                     alignment: Default::default(),
+                    vertical_alignment: Default::default(),
                     next_frame: None,
                     rotation: 25.,
                     underline: false,
@@ -923,6 +905,7 @@ mod interaction_tests {
                 color: [0; 3],
                 font: Default::default(),
                 alignment: Default::default(),
+                vertical_alignment: Default::default(),
                 next_frame,
                 rotation: 32.,
                 underline: false,

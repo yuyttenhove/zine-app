@@ -117,6 +117,68 @@ pub(super) fn preview_key(ctx: &egui::Context) -> Option<u64> {
     preview.font.hash(&mut hasher);
     Some(hasher.finish())
 }
+/// Paint a font-preview label inside a fixed rectangle. Oversized glyphs are
+/// left-aligned, vertically centered and clipped instead of growing the control.
+fn paint_font_preview(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    text: &str,
+    font: egui::FontId,
+    color: Color32,
+) {
+    let galley = painter.layout_no_wrap(text.to_owned(), font, color);
+    let position = egui::pos2(rect.left(), rect.center().y - galley.size().y / 2.);
+    painter.with_clip_rect(rect).galley(position, galley, color);
+}
+
+fn horizontal_alignment_buttons(ui: &mut egui::Ui, alignment: &mut TextAlign) {
+    for (icon, value, label) in [
+        (
+            theme::Icon::TextAlignLeft,
+            TextAlign::Left,
+            "Align text left",
+        ),
+        (
+            theme::Icon::TextAlignCenter,
+            TextAlign::Center,
+            "Center text",
+        ),
+        (
+            theme::Icon::TextAlignRight,
+            TextAlign::Right,
+            "Align text right",
+        ),
+    ] {
+        if theme::icon_button(ui, icon, 30., *alignment == value, true, label).clicked() {
+            *alignment = value;
+        }
+    }
+}
+
+fn vertical_alignment_buttons(ui: &mut egui::Ui, alignment: &mut VerticalAlign) {
+    for (icon, value, label) in [
+        (
+            theme::Icon::TextAlignTop,
+            VerticalAlign::Top,
+            "Align text to top",
+        ),
+        (
+            theme::Icon::TextAlignMiddle,
+            VerticalAlign::Center,
+            "Center text vertically",
+        ),
+        (
+            theme::Icon::TextAlignBottom,
+            VerticalAlign::Bottom,
+            "Align text to bottom",
+        ),
+    ] {
+        if theme::icon_button(ui, icon, 30., *alignment == value, true, label).clicked() {
+            *alignment = value;
+        }
+    }
+}
+
 impl ZineApp {
     fn text_format_context(
         &mut self,
@@ -128,10 +190,8 @@ impl ZineApp {
         zine::typography::TextStyle,
     )> {
         let id = self.selected?;
-        let object = self.doc.pages[self.page]
-            .objects
-            .iter()
-            .find(|o| o.id == id)?;
+        let index = self.current_object_index(id)?;
+        let object = &self.doc.pages[self.page].objects[index];
         let ObjectKind::Text {
             font,
             size,
@@ -276,10 +336,25 @@ impl ZineApp {
     }
     pub(super) fn text_style_controls(&mut self, ui: &mut egui::Ui, compact: bool) {
         let ctx = ui.ctx().clone();
-        let Some((_, _, _, style)) = self.text_format_context(&ctx) else {
+        let Some((target, _, _, style)) = self.text_format_context(&ctx) else {
             return;
         };
         let family = style.font.label();
+        let (mut text_color, mut text_alignment, mut vertical_alignment) =
+            match self.current_object_index(target).and_then(|index| {
+                match &self.doc.pages[self.page].objects[index].kind {
+                    ObjectKind::Text {
+                        color,
+                        alignment,
+                        vertical_alignment,
+                        ..
+                    } => Some((*color, *alignment, *vertical_alignment)),
+                    _ => None,
+                }
+            }) {
+                Some(values) => values,
+                None => return,
+            };
         let (bold, italic) = zine::fonts::style(style.font);
         let mut font_request = None;
         if !compact {
@@ -287,105 +362,134 @@ impl ZineApp {
         }
         let mut hover = None;
         let sections = zine::fonts::font_sections(&self.doc);
-        let family_response = egui::ComboBox::from_id_salt(if compact {
-            "toolbar-text-family"
-        } else {
-            "text-family"
-        })
-        .selected_text(RichText::new(&family).font(ready_document_font(&ctx, style.font, 15.)))
-        .width(if compact { 150. } else { 230. })
-        .height(320.)
-        .show_ui(ui, |ui| {
-            const MENU_WIDTH: f32 = 250.;
-            ui.set_width(MENU_WIDTH);
-            enum Row {
-                Header(&'static str),
-                Family(String),
-            }
-            let mut rows = Vec::new();
-            for (title, families) in &sections {
-                rows.push(Row::Header(title));
-                rows.extend(families.iter().cloned().map(Row::Family));
-            }
-            egui::ScrollArea::vertical()
-                .id_salt("font-family-preview-list")
-                .max_height(240.)
-                .show_rows(ui, 27., rows.len(), |ui, range| {
-                    for row in &rows[range] {
-                        match row {
-                            Row::Header(title) => {
-                                ui.add_sized(
-                                    [ui.available_width(), 27.],
-                                    egui::Label::new(
-                                        RichText::new(*title).small().strong().color(MUTED),
-                                    )
-                                    .truncate(),
-                                );
-                            }
-                            Row::Family(item) => {
-                                // Only materialize/preview faces for rows currently
-                                // visible in the scroll viewport.
-                                let face =
-                                    zine::fonts::preview_family(&self.doc, item, bold, italic);
-                                let label = match face {
-                                    Ok(font) => RichText::new(item)
-                                        .font(ready_document_font(&ctx, font, 16.)),
-                                    Err(_) => RichText::new(item),
-                                };
-                                let selected_row = item == &family;
-                                let (rect, response) = ui.allocate_exact_size(
-                                    egui::vec2(ui.available_width(), 27.),
-                                    egui::Sense::click(),
-                                );
-                                if selected_row {
-                                    ui.painter().rect_filled(
-                                        rect,
-                                        3.,
-                                        ui.visuals().selection.bg_fill,
-                                    );
-                                } else if response.hovered() {
-                                    ui.painter().rect_filled(
-                                        rect,
-                                        3.,
-                                        ui.visuals().widgets.hovered.bg_fill,
-                                    );
-                                }
-                                let mut text_ui = ui.new_child(
-                                    egui::UiBuilder::new()
-                                        .max_rect(rect.shrink2(egui::vec2(8., 0.)))
-                                        .layout(egui::Layout::left_to_right(egui::Align::Center)),
-                                );
-                                text_ui.add(egui::Label::new(label).truncate().selectable(false));
-                                remember_format_focus(&ctx, response.id);
-                                #[cfg(test)]
-                                ctx.data_mut(|data| {
-                                    data.insert_temp(
-                                        egui::Id::new(("font-menu-row", item)),
-                                        response.rect,
-                                    )
-                                });
-                                if response.hovered() || response.has_focus() {
-                                    if let Ok(font) = face {
-                                        hover = Some(font);
+        let combo_width = if compact { 150. } else { 230. };
+        let family_response = ui
+            .allocate_ui_with_layout(
+                egui::vec2(combo_width, 30.),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    egui::ComboBox::from_id_salt(if compact {
+                        "toolbar-text-family"
+                    } else {
+                        "text-family"
+                    })
+                    .selected_text("")
+                    .width(combo_width)
+                    .height(320.)
+                    .show_ui(ui, |ui| {
+                        const MENU_WIDTH: f32 = 250.;
+                        ui.set_width(MENU_WIDTH);
+                        enum Row {
+                            Header(&'static str),
+                            Family(String),
+                        }
+                        let mut rows = Vec::new();
+                        for (title, families) in &sections {
+                            rows.push(Row::Header(title));
+                            rows.extend(families.iter().cloned().map(Row::Family));
+                        }
+                        egui::ScrollArea::vertical()
+                            .id_salt("font-family-preview-list")
+                            .max_height(240.)
+                            .show_rows(ui, 27., rows.len(), |ui, range| {
+                                for row in &rows[range] {
+                                    match row {
+                                        Row::Header(title) => {
+                                            ui.add_sized(
+                                                [ui.available_width(), 27.],
+                                                egui::Label::new(
+                                                    RichText::new(*title)
+                                                        .small()
+                                                        .strong()
+                                                        .color(MUTED),
+                                                )
+                                                .truncate(),
+                                            );
+                                        }
+                                        Row::Family(item) => {
+                                            // Only materialize/preview faces for rows currently
+                                            // visible in the scroll viewport.
+                                            let face = zine::fonts::preview_family(
+                                                &self.doc, item, bold, italic,
+                                            );
+                                            let font = match face {
+                                                Ok(font) => ready_document_font(&ctx, font, 16.),
+                                                Err(_) => egui::FontId::proportional(16.),
+                                            };
+                                            let selected_row = item == &family;
+                                            let (rect, response) = ui.allocate_exact_size(
+                                                egui::vec2(ui.available_width(), 27.),
+                                                egui::Sense::click(),
+                                            );
+                                            if selected_row {
+                                                ui.painter().rect_filled(
+                                                    rect,
+                                                    3.,
+                                                    ui.visuals().selection.bg_fill,
+                                                );
+                                            } else if response.hovered() {
+                                                ui.painter().rect_filled(
+                                                    rect,
+                                                    3.,
+                                                    ui.visuals().widgets.hovered.bg_fill,
+                                                );
+                                            }
+                                            paint_font_preview(
+                                                ui.painter(),
+                                                rect.shrink2(egui::vec2(8., 0.)),
+                                                item,
+                                                font,
+                                                ui.visuals().text_color(),
+                                            );
+                                            remember_format_focus(&ctx, response.id);
+                                            #[cfg(test)]
+                                            ctx.data_mut(|data| {
+                                                data.insert_temp(
+                                                    egui::Id::new(("font-menu-row", item)),
+                                                    response.rect,
+                                                )
+                                            });
+                                            if response.hovered() || response.has_focus() {
+                                                if let Ok(font) = face {
+                                                    hover = Some(font);
+                                                }
+                                            }
+                                            if response.clicked() {
+                                                font_request = Some((item.clone(), bold, italic));
+                                                ui.close_menu();
+                                            }
+                                        }
                                     }
                                 }
-                                if response.clicked() {
-                                    font_request = Some((item.clone(), bold, italic));
-                                    ui.close_menu();
-                                }
-                            }
+                            });
+                        ui.separator();
+                        let add =
+                            ui.add_enabled(self.job.is_none(), egui::Button::new("Add font…"));
+                        remember_format_focus(&ctx, add.id);
+                        if add.clicked() {
+                            self.start_media_import(super::media_import::Input::FontsDialog);
+                            ui.close_menu();
                         }
-                    }
-                });
-            ui.separator();
-            let add = ui.add_enabled(self.job.is_none(), egui::Button::new("Add font…"));
-            remember_format_focus(&ctx, add.id);
-            if add.clicked() {
-                self.start_media_import(super::media_import::Input::FontsDialog);
-                ui.close_menu();
-            }
-            theme::sync_document_fonts(&ctx, &self.doc);
-        });
+                        theme::sync_document_fonts(&ctx, &self.doc);
+                    })
+                },
+            )
+            .inner;
+        let button_rect = family_response.response.rect;
+        let preview_rect = egui::Rect::from_min_max(
+            egui::pos2(button_rect.left() + 10., button_rect.top()),
+            egui::pos2(
+                (button_rect.right() - 24.).max(button_rect.left() + 10.),
+                button_rect.bottom(),
+            ),
+        );
+        paint_font_preview(
+            ui.painter(),
+            preview_rect,
+            &family,
+            ready_document_font(&ctx, style.font, 15.),
+            ui.visuals().text_color(),
+        );
         // Only this menu's hover owns the pass-scoped preview. Other copies of
         // the font control (toolbar vs inspector) must not clear it.
         if let Some(font) = hover {
@@ -446,7 +550,33 @@ impl ZineApp {
             if button.clicked() {
                 self.apply_text_style(&ctx, TextChange::Underline(!style.underline));
             }
+            self.colors
+                .picker(ui, &mut text_color, colors::Target::Text(target));
+            if compact {
+                ui.separator();
+                horizontal_alignment_buttons(ui, &mut text_alignment);
+            }
         });
+        if !compact {
+            ui.horizontal(|ui| {
+                horizontal_alignment_buttons(ui, &mut text_alignment);
+                ui.separator();
+                vertical_alignment_buttons(ui, &mut vertical_alignment);
+            });
+        }
+        if let Some(index) = self.current_object_index(target) {
+            if let ObjectKind::Text {
+                color,
+                alignment,
+                vertical_alignment: current_vertical,
+                ..
+            } = &mut self.doc.pages[self.page].objects[index].kind
+            {
+                *color = text_color;
+                *alignment = text_alignment;
+                *current_vertical = vertical_alignment;
+            }
+        }
         if let Some((family, bold, italic)) = font_request {
             clear_font_preview(&ctx);
             let (bold, italic) = zine::fonts::preferred_style(&self.doc, &family, bold, italic);

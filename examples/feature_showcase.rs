@@ -50,6 +50,7 @@ fn text(
             color,
             font,
             alignment: TextAlign::Left,
+            vertical_alignment: Default::default(),
             next_frame: None,
             rotation: 0.,
             underline: false,
@@ -139,15 +140,7 @@ fn image(doc: &mut Document, page: usize, rect: [f32; 4], asset: u64, angle: f32
         y: rect[1],
         width: rect[2],
         height: rect[3],
-        kind: ObjectKind::Image {
-            asset_id: asset,
-            fit: ImageFit::Fill,
-            crop_x: 0.5,
-            crop_y: 0.5,
-            transform: None,
-            stroke: None,
-            stroke_width: 0.3,
-        },
+        kind: ObjectKind::image(asset),
     };
     let source = doc.assets.iter().find(|a| a.id == asset).unwrap();
     let mut geometry = ImageGeometry::resolve(&object, source).unwrap();

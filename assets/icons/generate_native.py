@@ -6,21 +6,15 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).parent
 ICONS = {
-    'Eyedropper': 'eyedropper', 'Magnet': 'magnet', 'Select': 'mouse-pointer-2', 'Hand': 'hand', 'Image': 'image', 'Crop': 'crop',
-    'Text': 'type', 'Rectangle': 'rectangle-horizontal', 'Ellipse': 'circle', 'Line': 'slash',
-    'Scissors': 'scissors', 'Export': 'upload', 'Import': 'download', 'Save': 'save',
-    'Folder': 'folder', 'Search': 'search', 'Grid': 'grid-2x2',
-    'TextAlignLeft': 'text-align-start', 'TextAlignCenter': 'text-align-center', 'TextAlignRight': 'text-align-end',
-    'AlignLeft': 'align-start-horizontal', 'AlignCenter': 'align-center-horizontal', 'AlignRight': 'align-end-horizontal',
-    'AlignTop': 'align-start-horizontal', 'AlignMiddle': 'align-center-horizontal', 'AlignBottom': 'align-end-horizontal',
-    'Front': 'bring-to-front', 'Back': 'send-to-back', 'Forward': 'arrow-up', 'Backward': 'arrow-down',
-    'RotateLeft': 'rotate-cw', 'MirrorHorizontal': 'mirror-horizontal', 'MirrorVertical': 'mirror-horizontal',
-    'Rotate': 'rotate-cw', 'Link': 'link', 'ChevronLeft': 'chevron-left', 'ChevronRight': 'chevron-right',
-    'First': 'chevron-first', 'Last': 'chevron-last', 'Check': 'check',
-    'Minimize': 'minus', 'Maximize': 'square', 'Restore': 'copy', 'Close': 'x',
-    'Fit': 'minimize-2', 'Fill': 'maximize-2', 'ChevronDown': 'chevron-down',
-    'Plus': 'plus', 'Minus': 'minus', 'Undo': 'undo-2', 'Redo': 'redo-2',
-    'ZoomIn': 'zoom-in', 'ZoomOut': 'zoom-out',
+    'Eyedropper': 'eyedropper', 'Magnet': 'magnet', 'Select': 'mouse-pointer-2', 'Hand': 'hand', 'Image': 'image',
+    'Crop': 'crop', 'Text': 'type', 'Rectangle': 'rectangle-horizontal', 'Ellipse': 'circle', 'Line': 'slash',
+    'Scissors': 'scissors', 'Export': 'upload', 'Save': 'save', 'Folder': 'folder', 'Search': 'search',
+    'Grid': 'grid-2x2', 'TextAlignLeft': 'text-align-start', 'TextAlignCenter': 'text-align-center', 'TextAlignRight': 'text-align-end', 'AlignLeft': 'align-start-horizontal',
+    'AlignCenter': 'align-center-horizontal', 'AlignRight': 'align-end-horizontal', 'AlignTop': 'align-start-horizontal', 'AlignMiddle': 'align-center-horizontal', 'AlignBottom': 'align-end-horizontal',
+    'Front': 'bring-to-front', 'Back': 'send-to-back', 'Forward': 'arrow-up', 'Backward': 'arrow-down', 'RotateLeft': 'rotate-cw',
+    'MirrorHorizontal': 'mirror-horizontal', 'MirrorVertical': 'mirror-horizontal', 'Rotate': 'rotate-cw', 'Check': 'check', 'Minimize': 'minus',
+    'Maximize': 'square', 'Restore': 'copy', 'Close': 'x', 'ChevronDown': 'chevron-down', 'ChevronUp': 'chevron-down',
+    'TextAlignTop': 'vertical-align-top', 'TextAlignMiddle': 'vertical-align-middle', 'TextAlignBottom': 'vertical-align-bottom',
 }
 
 def arc(start, args):

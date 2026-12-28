@@ -1,3 +1,4 @@
+mod asset_cache;
 mod autosave;
 mod canvas;
 mod clipboard;
@@ -13,7 +14,9 @@ mod inspector;
 mod layout_cache;
 mod library;
 mod media_import;
+mod media_strip;
 mod objects;
+mod pages_panel;
 mod previews;
 mod safety;
 #[cfg(test)]
@@ -21,6 +24,8 @@ mod safety_tests;
 mod setup;
 mod shaped_text;
 mod snapping;
+#[cfg(test)]
+mod test_support;
 #[cfg(test)]
 mod text_box_tests;
 mod text_draw;
@@ -97,14 +102,10 @@ pub struct ZineApp {
     hovered_group: Option<(usize, u64)>,
     page_drag: Option<usize>,
     page_press: Option<(usize, egui::Pos2)>,
+    media_strip_open: bool,
+    pending_paste_page: Option<u64>,
     asset: Option<u64>,
-    textures: HashMap<u64, egui::TextureHandle>,
-    thumbnails: HashMap<u64, egui::TextureHandle>,
-    previews: previews::PreviewLoader,
-    texture_used: HashMap<u64, u64>,
-    texture_clock: u64,
-    thumbnail_used: HashMap<u64, u64>,
-    thumbnail_clock: u64,
+    assets: asset_cache::AssetCache,
     layout_cache: layout_cache::LayoutCache,
     document_revision: u64,
     dirty: bool,
@@ -212,14 +213,10 @@ impl ZineApp {
             hovered_group: None,
             page_drag: None,
             page_press: None,
+            media_strip_open: true,
+            pending_paste_page: None,
             asset: None,
-            textures: HashMap::new(),
-            thumbnails: HashMap::new(),
-            previews: previews::PreviewLoader::new(ctx),
-            texture_used: HashMap::new(),
-            texture_clock: 0,
-            thumbnail_used: HashMap::new(),
-            thumbnail_clock: 0,
+            assets: asset_cache::AssetCache::new(ctx),
             layout_cache: Default::default(),
             document_revision: 0,
             dirty: false,
@@ -287,6 +284,34 @@ impl ZineApp {
             "Choose your format, then start designing.".into(),
         )
     }
+    fn finish_frame_tracking(
+        &mut self,
+        ctx: &egui::Context,
+        edit_input: bool,
+        before: Option<Document>,
+    ) {
+        let first_snapshot = before.is_some();
+        let baseline = before.or_else(|| self.pending.take());
+        if let Some(baseline) = baseline {
+            if !self.skip_track {
+                if edit_input {
+                    self.retain_locked_artwork(&baseline);
+                }
+                if first_snapshot {
+                    self.finish_tracking(baseline);
+                } else {
+                    self.pending = Some(baseline);
+                    if edit_input {
+                        self.document_revision = self.document_revision.wrapping_add(1);
+                    }
+                }
+            }
+        }
+        if !ctx.input(|i| i.pointer.any_down()) && !ctx.wants_keyboard_input() {
+            self.commit();
+        }
+    }
+
     fn finish_tracking(&mut self, before: Document) {
         if !self.skip_track && self.doc != before && self.pending.is_none() {
             self.pending = Some(before);
@@ -332,10 +357,13 @@ impl ZineApp {
     ) {
         self.importing = false;
         self.commit();
+        let pending_paste_page = self.pending_paste_page.take();
         if !assets.is_empty() || !fonts.is_empty() {
             let before = self.doc.clone();
+            let mut added_assets = Vec::new();
             for mut asset in assets {
                 asset.id = self.doc.id();
+                added_assets.push(asset.id);
                 self.doc.assets.push(asset);
             }
             for font in fonts {
@@ -357,13 +385,40 @@ impl ZineApp {
                     }
                 }
             }
+            if let Some(page_id) = pending_paste_page {
+                if !added_assets.is_empty() {
+                    if let Some(page) = self.doc.pages.iter().position(|page| page.id == page_id) {
+                        self.page = page;
+                        self.canvas_scroll_to = Some(page);
+                    }
+                    for (index, id) in added_assets.iter().copied().enumerate() {
+                        self.selected = None;
+                        self.selection.clear();
+                        self.asset = Some(id);
+                        self.place_image(id);
+                        if index > 0 {
+                            if let Some(object_id) = self.selected {
+                                if let Some(object) = self.doc.pages[self.page]
+                                    .objects
+                                    .iter_mut()
+                                    .find(|object| object.id == object_id)
+                                {
+                                    let offset = index as f32 * 4.;
+                                    object.x += offset;
+                                    object.y += offset;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             if self.doc != before {
                 self.history.record(&before);
                 self.dirty = true;
             }
             let _ = zine::fonts::register_document(&self.doc);
         }
-        self.previews.clear_failures();
+        self.assets.clear_failures();
         self.skip_track = true;
         self.status = format!(
             "{} imported · {} skipped · {} failed{}",
@@ -661,13 +716,7 @@ impl ZineApp {
         });
     }
     pub(super) fn clear_project_caches(&mut self) {
-        self.textures.clear();
-        self.texture_used.clear();
-        self.texture_clock = 0;
-        self.thumbnails.clear();
-        self.thumbnail_used.clear();
-        self.thumbnail_clock = 0;
-        self.previews.reset();
+        self.assets.clear_project();
         self.layout_cache.clear();
         self.document_revision = self.document_revision.wrapping_add(1);
     }
@@ -684,23 +733,8 @@ impl ZineApp {
         tier: previews::PreviewTier,
         priority: previews::PreviewPriority,
     ) {
-        let Some(path) = self.asset_path(id) else {
-            return;
-        };
-        self.previews.request(id, path, tier, priority);
-    }
-
-    fn touch_texture(&mut self, id: u64, tier: previews::PreviewTier) {
-        match tier {
-            previews::PreviewTier::Page => {
-                self.texture_clock += 1;
-                self.texture_used.insert(id, self.texture_clock);
-            }
-            previews::PreviewTier::Thumbnail => {
-                self.thumbnail_clock += 1;
-                self.thumbnail_used.insert(id, self.thumbnail_clock);
-            }
-        }
+        let path = self.asset_path(id);
+        self.assets.acquire(id, tier, priority, path);
     }
 
     fn image_texture(
@@ -709,16 +743,8 @@ impl ZineApp {
         tier: previews::PreviewTier,
         priority: previews::PreviewPriority,
     ) -> Option<egui::TextureHandle> {
-        let existing = match tier {
-            previews::PreviewTier::Page => self.textures.get(&id).cloned(),
-            previews::PreviewTier::Thumbnail => self.thumbnails.get(&id).cloned(),
-        };
-        if let Some(texture) = existing {
-            self.touch_texture(id, tier);
-            return Some(texture);
-        }
-        self.request_asset_preview(id, tier, priority);
-        None
+        let path = self.asset_path(id);
+        self.assets.acquire(id, tier, priority, path)
     }
 
     fn texture(&mut self, _ctx: &egui::Context, id: u64) -> Option<egui::TextureHandle> {
@@ -789,10 +815,9 @@ impl ZineApp {
         // prefetched at background priority so they never delay what is on screen.
         for (ids, priority) in targets {
             for id in ids.into_iter().take(32) {
-                let cached = self.textures.contains_key(&id)
-                    || self.asset_path(id).is_some_and(|path| {
-                        self.previews.is_pending(&path, previews::PreviewTier::Page)
-                    });
+                let cached = self
+                    .asset_path(id)
+                    .is_some_and(|path| self.assets.is_pending(&path, previews::PreviewTier::Page));
                 if !cached {
                     self.request_asset_preview(id, previews::PreviewTier::Page, priority);
                 }
@@ -800,87 +825,15 @@ impl ZineApp {
         }
     }
 
-    fn evict_page_texture_if_needed(&mut self) {
-        if self.textures.len() < 32 {
-            return;
-        }
-        let protected = self.active_asset_ids();
-        let evict = self
-            .textures
-            .keys()
-            .filter(|id| !protected.contains(*id))
-            .min_by_key(|id| self.texture_used.get(*id).copied().unwrap_or(0))
-            .copied()
-            .or_else(|| {
-                self.textures
-                    .keys()
-                    .min_by_key(|id| self.texture_used.get(*id).copied().unwrap_or(0))
-                    .copied()
-            });
-        if let Some(id) = evict {
-            self.textures.remove(&id);
-            self.texture_used.remove(&id);
-        }
-    }
-
-    fn evict_thumbnail_if_needed(&mut self) {
-        if self.thumbnails.len() < 256 {
-            return;
-        }
-        let mut protected = self.active_asset_ids();
-        if let Some(asset) = self.asset {
-            protected.insert(asset);
-        }
-        let evict = self
-            .thumbnails
-            .keys()
-            .filter(|id| !protected.contains(*id))
-            .min_by_key(|id| self.thumbnail_used.get(*id).copied().unwrap_or(0))
-            .copied()
-            .or_else(|| {
-                self.thumbnails
-                    .keys()
-                    .min_by_key(|id| self.thumbnail_used.get(*id).copied().unwrap_or(0))
-                    .copied()
-            });
-        if let Some(id) = evict {
-            self.thumbnails.remove(&id);
-            self.thumbnail_used.remove(&id);
-        }
-    }
-
     fn drain_previews(&mut self, ctx: &egui::Context) {
-        for result in self.previews.drain() {
-            let current = self.asset_path(result.id);
-            if current.as_ref() != Some(&result.path) {
-                continue;
-            }
-            let Ok(image) = result.image else {
-                continue;
-            };
-            match result.tier {
-                previews::PreviewTier::Page => {
-                    self.evict_page_texture_if_needed();
-                    let texture = ctx.load_texture(
-                        format!("asset-{}-page", result.id),
-                        image,
-                        egui::TextureOptions::LINEAR,
-                    );
-                    self.textures.insert(result.id, texture);
-                    self.touch_texture(result.id, previews::PreviewTier::Page);
-                }
-                previews::PreviewTier::Thumbnail => {
-                    self.evict_thumbnail_if_needed();
-                    let texture = ctx.load_texture(
-                        format!("asset-{}-thumb", result.id),
-                        image,
-                        egui::TextureOptions::LINEAR,
-                    );
-                    self.thumbnails.insert(result.id, texture);
-                    self.touch_texture(result.id, previews::PreviewTier::Thumbnail);
-                }
-            }
-        }
+        let protected = self.active_asset_ids();
+        self.assets.drain(
+            ctx,
+            self.path.as_deref(),
+            &self.doc.assets,
+            &protected,
+            self.asset,
+        );
     }
     fn selected_image(&self) -> Option<(usize, Asset, ImageGeometry)> {
         let index = self.selected.and_then(|id| {
@@ -948,15 +901,7 @@ impl ZineApp {
         let Some(asset) = self.doc.assets.iter().find(|a| a.id == id).cloned() else {
             return;
         };
-        let mut kind = ObjectKind::Image {
-            asset_id: id,
-            fit: ImageFit::Fill,
-            crop_x: 0.5,
-            crop_y: 0.5,
-            transform: None,
-            stroke: None,
-            stroke_width: 0.3,
-        };
+        let mut kind = ObjectKind::image(id);
         if let Some((index, _, mut geometry)) = self.selected_image() {
             if let ObjectKind::Image {
                 stroke,
@@ -988,23 +933,21 @@ impl ZineApp {
         let available_height = (s.height - s.margin_top - s.margin_bottom).max(1.);
         let factor = (available_width / asset.width.max(1) as f32)
             .min(available_height / asset.height.max(1) as f32);
-        self.doc.pages[self.page].objects.push(Object {
-            group_id: None,
-            name: String::new(),
-            locked: false,
-            group_rotation: 0.,
-            group_name: String::new(),
-            id: oid,
-            x: if s.facing && self.page % 2 == 1 {
-                s.margin_outside
-            } else {
-                s.margin_inside
-            },
-            y: s.margin_top,
-            width: asset.width.max(1) as f32 * factor,
-            height: asset.height.max(1) as f32 * factor,
+        let x = if s.facing && self.page % 2 == 1 {
+            s.margin_outside
+        } else {
+            s.margin_inside
+        };
+        self.doc.pages[self.page].objects.push(Object::with_kind(
+            oid,
+            [
+                x,
+                s.margin_top,
+                asset.width.max(1) as f32 * factor,
+                asset.height.max(1) as f32 * factor,
+            ],
             kind,
-        });
+        ));
         self.selected = Some(oid);
         self.mode = Mode::Edit;
         self.canvas_scroll_to = Some(self.page);
@@ -1013,40 +956,13 @@ impl ZineApp {
     fn add_object(&mut self, tool: Tool) {
         let id = self.doc.id();
         let kind = match tool {
-            Tool::Text => ObjectKind::Text {
-                text: String::new(),
-                size: 14.,
-                color: [35, 37, 39],
-                font: Default::default(),
-                alignment: Default::default(),
-                next_frame: None,
-                rotation: 0.,
-                underline: false,
-                box_style: Default::default(),
-                runs: Vec::new(),
-            },
-            Tool::Rectangle => ObjectKind::Rectangle {
-                color: [120, 150, 155],
-                fill_enabled: true,
-                stroke: None,
-                stroke_width: 0.3,
-                rotation: 0.,
-            },
+            Tool::Text => ObjectKind::text("", 14., [35, 37, 39]),
+            Tool::Rectangle => ObjectKind::rectangle([120, 150, 155]),
             _ => return,
         };
-        self.doc.pages[self.page].objects.push(Object {
-            group_id: None,
-            name: String::new(),
-            locked: false,
-            group_rotation: 0.,
-            group_name: String::new(),
-            id,
-            x: 15.,
-            y: 18.,
-            width: 100.,
-            height: 35.,
-            kind,
-        });
+        self.doc.pages[self.page]
+            .objects
+            .push(Object::with_kind(id, [15., 18., 100., 35.], kind));
         self.selected = Some(id);
         if tool == Tool::Text {
             self.begin_text_edit(self.page, id);
@@ -1162,7 +1078,11 @@ impl eframe::App for ZineApp {
             }
         }
         if shortcuts.5 && !ctx.wants_keyboard_input() {
-            self.delete_selection();
+            if self.mode == Mode::Media {
+                self.delete_selected_media();
+            } else {
+                self.delete_selection();
+            }
         }
         self.nudge_selection_with_keys(ctx);
         let dropped = ctx.input(|i| i.raw.dropped_files.clone());
@@ -1172,7 +1092,11 @@ impl eframe::App for ZineApp {
         self.element_shortcuts(ctx);
         let paste = ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))));
         if paste && !ctx.wants_keyboard_input() && self.editing_text.is_none() {
-            self.paste_image();
+            if self.mode == Mode::Edit {
+                self.paste_image_on_page();
+            } else {
+                self.paste_image();
+            }
         }
         if !ctx.wants_keyboard_input() && self.crop.is_some() {
             if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -1205,26 +1129,7 @@ impl eframe::App for ZineApp {
             self.pending_export = false;
             self.export();
         }
-        let first_snapshot = before.is_some();
-        let baseline = before.or_else(|| self.pending.take());
-        if let Some(baseline) = baseline {
-            if !self.skip_track {
-                if edit_input {
-                    self.retain_locked_artwork(&baseline);
-                }
-                if first_snapshot {
-                    self.finish_tracking(baseline);
-                } else {
-                    self.pending = Some(baseline);
-                    if edit_input {
-                        self.document_revision = self.document_revision.wrapping_add(1);
-                    }
-                }
-            }
-        }
-        if !ctx.input(|i| i.pointer.any_down()) && !ctx.wants_keyboard_input() {
-            self.commit();
-        }
+        self.finish_frame_tracking(ctx, edit_input, before);
         self.maybe_auto_save(ctx, Instant::now());
         if self.last_recovery.elapsed() > Duration::from_secs(15) && self.dirty {
             if let Err(e) = self.write_recovery() {
@@ -1232,7 +1137,7 @@ impl eframe::App for ZineApp {
             }
             self.last_recovery = Instant::now();
         }
-        if self.job.is_some() || self.previews.has_pending() {
+        if self.job.is_some() || self.assets.has_pending() {
             ctx.request_repaint_after(Duration::from_millis(100));
         } else {
             ctx.request_repaint_after(Duration::from_secs(2));
@@ -1268,8 +1173,7 @@ impl eframe::App for ZineApp {
             }
         }
         if let Some(dir) = self.smoke_dir.clone() {
-            if self.previews.has_pending() && self.last_recovery.elapsed() < Duration::from_secs(10)
-            {
+            if self.assets.has_pending() && self.last_recovery.elapsed() < Duration::from_secs(10) {
                 self.smoke_frame = 0;
             }
             self.smoke_frame += 1;
@@ -1441,15 +1345,13 @@ mod tests {
         app.doc.add_page();
         app.add_object(Tool::Rectangle);
         let pages = app.doc.pages.clone();
-        let incoming = Asset {
-            id: worker_next_id,
-            name: "new.png".into(),
-            path: format!("test.assets/originals/{worker_next_id}.png"),
-            width: 400,
-            height: 300,
-            folder: String::new(),
-            tags: vec![],
-        };
+        let incoming = Asset::new(
+            worker_next_id,
+            "new.png",
+            format!("test.assets/originals/{worker_next_id}.png"),
+            400,
+            300,
+        );
         app.apply_import(vec![incoming], vec![], storage::ImportReport::default());
         assert!(!app.importing);
         assert_eq!(app.doc.title, "Edited while import runs");
@@ -1537,18 +1439,13 @@ mod tests {
         let ctx = egui::Context::default();
         let mut app = ZineApp::new(&ctx);
         let id = app.doc.id();
-        let texture = ctx.load_texture(
-            "undo-cache-test",
-            egui::ColorImage::new([2, 2], Color32::WHITE),
-            egui::TextureOptions::LINEAR,
-        );
-        app.textures.insert(id, texture);
+        app.assets.insert_page_texture(&ctx, id);
         app.history.record(&app.doc);
         app.doc.title = "Changed".into();
         app.undo();
-        assert!(app.textures.contains_key(&id));
+        assert!(app.assets.has_page_texture(id));
         app.redo();
-        assert!(app.textures.contains_key(&id));
+        assert!(app.assets.has_page_texture(id));
     }
 
     #[test]
@@ -1557,24 +1454,8 @@ mod tests {
         let asset_id = app.doc.id();
         let next_id = app.doc.id();
         app.doc.assets = vec![
-            Asset {
-                id: asset_id,
-                name: "one".into(),
-                path: "media/1.png".into(),
-                width: 1200,
-                height: 800,
-                folder: String::new(),
-                tags: vec![],
-            },
-            Asset {
-                id: next_id,
-                name: "two".into(),
-                path: "media/2.png".into(),
-                width: 600,
-                height: 1200,
-                folder: String::new(),
-                tags: vec![],
-            },
+            Asset::new(asset_id, "one", "media/1.png", 1200, 800),
+            Asset::new(next_id, "two", "media/2.png", 600, 1200),
         ];
         app.place_image(asset_id);
         let (index, _, mut g) = app.selected_image().unwrap();

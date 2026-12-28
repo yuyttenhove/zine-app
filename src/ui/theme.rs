@@ -113,6 +113,9 @@ pub(super) enum Icon {
     TextAlignLeft,
     TextAlignCenter,
     TextAlignRight,
+    TextAlignTop,
+    TextAlignMiddle,
+    TextAlignBottom,
     AlignLeft,
     AlignCenter,
     AlignRight,
@@ -127,26 +130,13 @@ pub(super) enum Icon {
     RotateLeft,
     MirrorHorizontal,
     MirrorVertical,
-    Link,
-    ChevronLeft,
-    ChevronRight,
-    First,
-    Last,
-    Import,
     Check,
     Minimize,
     Maximize,
     Restore,
     Close,
-    Fit,
-    Fill,
     ChevronDown,
-    Plus,
-    Minus,
-    Undo,
-    Redo,
-    ZoomIn,
-    ZoomOut,
+    ChevronUp,
 }
 pub(super) fn icon(ui: &mut Ui, icon: Icon, size: f32) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
@@ -224,13 +214,18 @@ pub(super) fn paint_icon(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
     let scale = side / 24.;
     let offset = rect.center() - Vec2::splat(side / 2.);
     let stroke = Stroke::new(1.75_f32 * scale.max(0.8), color);
-    for path in lucide_paths(icon) {
+    let paths_icon = match icon {
+        Icon::ChevronUp => Icon::ChevronDown,
+        other => other,
+    };
+    for path in lucide_paths(paths_icon) {
         let points: Vec<_> = path
             .iter()
             .map(|point| {
                 let [x, y] = *point;
                 let (x, y) = match icon {
                     Icon::RotateLeft => (24. - x, y),
+                    Icon::ChevronUp => (24. - x, 24. - y),
                     Icon::MirrorVertical
                     | Icon::AlignLeft
                     | Icon::AlignCenter

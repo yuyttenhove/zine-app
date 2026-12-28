@@ -820,15 +820,9 @@ mod tests {
         image::RgbaImage::from_pixel(24, 16, image::Rgba([190, 80, 35, 128]))
             .save(directory.join("alpha.png"))
             .unwrap();
-        document.assets.push(Asset {
-            id: asset,
-            name: "Transparent photo".into(),
-            path: "alpha.png".into(),
-            width: 24,
-            height: 16,
-            folder: String::new(),
-            tags: vec![],
-        });
+        document
+            .assets
+            .push(Asset::new(asset, "Transparent photo", "alpha.png", 24, 16));
         let id = document.id();
         document.pages[0].objects.push(crate::model::Object {
             id,
@@ -841,15 +835,7 @@ mod tests {
             y: -3.,
             width: 90.,
             height: 60.,
-            kind: ObjectKind::Image {
-                asset_id: asset,
-                fit: ImageFit::Fill,
-                crop_x: 0.5,
-                crop_y: 0.5,
-                transform: None,
-                stroke: None,
-                stroke_width: 0.3,
-            },
+            kind: ObjectKind::image(asset),
         });
         let id = document.id();
         document.pages[1].objects.push(crate::model::Object {
@@ -869,6 +855,7 @@ mod tests {
                 color: [20; 3],
                 font: TextFont::MonoItalic,
                 alignment: TextAlign::Left,
+                vertical_alignment: Default::default(),
                 next_frame: None,
                 rotation: 13.,
                 underline: false,

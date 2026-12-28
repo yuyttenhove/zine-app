@@ -16,71 +16,48 @@ fn shape_draft(tool: Tool, start: egui::Pos2, mut end: egui::Pos2, free: bool) -
     }
     let rect = Rect::from_two_pos(start, end);
     let center = start + (end - start) / 2.;
-    Object {
-        id: 0,
-        group_id: None,
-        name: String::new(),
-        locked: false,
-        group_rotation: 0.,
-        group_name: String::new(),
-        x: if line {
-            center.x - start.distance(end) / 2.
-        } else {
-            rect.left()
-        },
-        y: if line { center.y - 0.5 } else { rect.top() },
-        width: if line {
-            start.distance(end)
-        } else {
-            rect.width()
-        },
-        height: if line { 1. } else { rect.height() },
-        kind: ObjectKind::Shape {
-            shape: if line {
-                zine::model::ShapeKind::Line
+    Object::with_kind(
+        0,
+        [
+            if line {
+                center.x - start.distance(end) / 2.
             } else {
-                zine::model::ShapeKind::Ellipse
+                rect.left()
             },
-            color: [120, 150, 155],
-            fill_enabled: !line,
-            stroke: if line { Some([35, 37, 39]) } else { None },
-            stroke_width: 0.3,
-            rotation: if line {
+            if line { center.y - 0.5 } else { rect.top() },
+            if line {
+                start.distance(end)
+            } else {
+                rect.width()
+            },
+            if line { 1. } else { rect.height() },
+        ],
+        ObjectKind::shape(
+            if line {
+                ShapeKind::Line
+            } else {
+                ShapeKind::Ellipse
+            },
+            [120, 150, 155],
+            !line,
+            line.then_some([35, 37, 39]),
+            if line {
                 (end.y - start.y).atan2(end.x - start.x).to_degrees()
             } else {
                 0.
             },
-        },
-    }
+        ),
+    )
 }
 
 impl ZineApp {
     pub(super) fn insert_text_frame(&mut self, page: usize, rect: Rect) -> u64 {
         let id = self.doc.id();
-        self.doc.pages[page].objects.push(Object {
+        self.doc.pages[page].objects.push(Object::with_kind(
             id,
-            group_id: None,
-            name: String::new(),
-            locked: false,
-            group_rotation: 0.,
-            group_name: String::new(),
-            x: rect.left(),
-            y: rect.top(),
-            width: rect.width(),
-            height: rect.height(),
-            kind: ObjectKind::Text {
-                text: String::new(),
-                font: TextFont::Sans,
-                alignment: TextAlign::Left,
-                size: 14.,
-                color: [35, 37, 39],
-                next_frame: None,
-                rotation: 0.,
-                underline: false,
-                box_style: Default::default(),
-                runs: Vec::new(),
-            },
-        });
+            [rect.left(), rect.top(), rect.width(), rect.height()],
+            ObjectKind::text_with_font("", TextFont::Sans, 14., [35, 37, 39]),
+        ));
         self.page = page;
         self.selected = Some(id);
         self.selection.clear();
@@ -90,25 +67,11 @@ impl ZineApp {
     }
     pub(super) fn insert_rectangle_frame(&mut self, page: usize, rect: Rect) -> u64 {
         let id = self.doc.id();
-        self.doc.pages[page].objects.push(Object {
+        self.doc.pages[page].objects.push(Object::with_kind(
             id,
-            group_id: None,
-            name: String::new(),
-            locked: false,
-            group_rotation: 0.,
-            group_name: String::new(),
-            x: rect.left(),
-            y: rect.top(),
-            width: rect.width(),
-            height: rect.height(),
-            kind: ObjectKind::Rectangle {
-                color: [120, 150, 155],
-                fill_enabled: true,
-                stroke: None,
-                stroke_width: 0.3,
-                rotation: 0.,
-            },
-        });
+            [rect.left(), rect.top(), rect.width(), rect.height()],
+            ObjectKind::rectangle([120, 150, 155]),
+        ));
         self.page = page;
         self.selected = Some(id);
         self.selection.clear();

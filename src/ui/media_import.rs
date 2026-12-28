@@ -7,6 +7,7 @@ pub(super) enum Input {
     Files(Vec<PathBuf>),
     Dropped(Vec<egui::DroppedFile>),
     Clipboard,
+    ClipboardOnPage,
 }
 
 fn font_only_input(input: &Input) -> bool {
@@ -30,6 +31,9 @@ fn font_only_input(input: &Input) -> bool {
 impl ZineApp {
     pub(super) fn paste_image(&mut self) {
         self.start_media_import(Input::Clipboard);
+    }
+    pub(super) fn paste_image_on_page(&mut self) {
+        self.start_media_import(Input::ClipboardOnPage);
     }
     pub(super) fn media_save_prompt(&mut self, ctx: &egui::Context) {
         if self.pending_media_import.is_none() {
@@ -71,6 +75,11 @@ impl ZineApp {
                 }
             }
         }
+        self.pending_paste_page = if matches!(input, Input::ClipboardOnPage) {
+            self.doc.pages.get(self.page).map(|page| page.id)
+        } else {
+            None
+        };
         self.commit();
         let project = self.path.clone();
         let import_folder = self.folder.clone();
@@ -85,7 +94,7 @@ impl ZineApp {
         self.status = match input {
             Input::Dialog => "Choose media to import…",
             Input::FontsDialog => "Choose fonts to add…",
-            Input::Clipboard => "Reading image from clipboard…",
+            Input::Clipboard | Input::ClipboardOnPage => "Reading image from clipboard…",
             _ => "Importing originals into project…",
         }
         .into();
@@ -162,12 +171,17 @@ impl ZineApp {
                         }
                         Ok(paths)
                     }
-                    Input::Clipboard => {
-                        let bytes = clipboard_image()?;
-                        std::fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
-                        let path = staging.join("Clipboard image.png");
-                        std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
-                        Ok(vec![path])
+                    Input::Clipboard | Input::ClipboardOnPage => {
+                        let files = clipboard_files();
+                        if !files.is_empty() {
+                            Ok(files)
+                        } else {
+                            let bytes = clipboard_image()?;
+                            std::fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
+                            let path = staging.join("Clipboard image.png");
+                            std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+                            Ok(vec![path])
+                        }
                     }
                 }
             })();
@@ -331,6 +345,105 @@ fn write_import_directory(
         let _ = std::fs::remove_file(&temporary);
     }
     result.map_err(|e| e.to_string())
+}
+
+fn clipboard_files() -> Vec<PathBuf> {
+    #[cfg(target_os = "linux")]
+    {
+        let mut candidates: Vec<String> = Vec::new();
+        if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+            for kind in ["x-special/gnome-copied-files", "text/uri-list"] {
+                if let Ok(output) = std::process::Command::new("wl-paste")
+                    .args(["--no-newline", "--type", kind])
+                    .output()
+                {
+                    if output.status.success() {
+                        candidates.push(String::from_utf8_lossy(&output.stdout).into_owned());
+                    }
+                }
+            }
+        }
+        for kind in ["x-special/gnome-copied-files", "text/uri-list"] {
+            if let Ok(output) = std::process::Command::new("xclip")
+                .args(["-selection", "clipboard", "-t", kind, "-o"])
+                .output()
+            {
+                if output.status.success() {
+                    candidates.push(String::from_utf8_lossy(&output.stdout).into_owned());
+                }
+            }
+        }
+        for text in candidates {
+            let paths = parse_file_uri_list(&text);
+            if !paths.is_empty() {
+                return paths;
+            }
+        }
+    }
+    if let Ok(mut clipboard) = arboard::Clipboard::new() {
+        if let Ok(text) = clipboard.get_text() {
+            let paths = parse_file_uri_list(&text);
+            if !paths.is_empty() {
+                return paths;
+            }
+        }
+    }
+    Vec::new()
+}
+
+fn parse_file_uri_list(text: &str) -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') || matches!(line, "copy" | "cut") {
+            continue;
+        }
+        let Some(rest) = line.strip_prefix("file://") else {
+            continue;
+        };
+        let rest = rest.strip_prefix("localhost").unwrap_or(rest);
+        let Some(decoded) = percent_decode(rest) else {
+            continue;
+        };
+        #[allow(unused_mut)]
+        let mut path = decoded;
+        #[cfg(windows)]
+        if path.starts_with('/')
+            && path.as_bytes().get(2) == Some(&b':')
+            && path.as_bytes().get(1).is_some_and(u8::is_ascii_alphabetic)
+        {
+            path.remove(0);
+        }
+        let path = PathBuf::from(path);
+        if path.is_file() {
+            paths.push(path);
+        }
+    }
+    paths
+}
+
+fn percent_decode(input: &str) -> Option<String> {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' {
+            let high = *bytes.get(index + 1)?;
+            let low = *bytes.get(index + 2)?;
+            let digit = |byte: u8| match byte {
+                b'0'..=b'9' => Some(byte - b'0'),
+                b'a'..=b'f' => Some(byte - b'a' + 10),
+                b'A'..=b'F' => Some(byte - b'A' + 10),
+                _ => None,
+            };
+            out.push(digit(high)? * 16 + digit(low)?);
+            index += 3;
+        } else {
+            out.push(bytes[index]);
+            index += 1;
+        }
+    }
+    String::from_utf8(out).ok()
 }
 
 fn clipboard_image() -> Result<Vec<u8>, String> {
@@ -544,5 +657,27 @@ mod save_prompt_tests {
         assert!(app.pending_media_import.is_none());
         assert_eq!(app.doc, original);
         assert!(app.path.is_none());
+    }
+}
+
+#[cfg(test)]
+mod clipboard_file_tests {
+    use super::*;
+
+    #[test]
+    fn uri_lists_decode_percent_escapes_and_gnome_headers() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("My Photo #1.png");
+        image::RgbaImage::from_pixel(2, 2, image::Rgba([1, 2, 3, 255]))
+            .save(&file)
+            .unwrap();
+        let uri = format!(
+            "copy\nfile://{}\n",
+            file.to_string_lossy()
+                .replace(' ', "%20")
+                .replace('#', "%23")
+        );
+        assert_eq!(parse_file_uri_list(&uri), vec![file]);
+        assert!(parse_file_uri_list("just some text").is_empty());
     }
 }
