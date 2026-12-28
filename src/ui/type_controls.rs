@@ -128,10 +128,8 @@ impl ZineApp {
         zine::typography::TextStyle,
     )> {
         let id = self.selected?;
-        let object = self.doc.pages[self.page]
-            .objects
-            .iter()
-            .find(|o| o.id == id)?;
+        let index = self.current_object_index(id)?;
+        let object = &self.doc.pages[self.page].objects[index];
         let ObjectKind::Text {
             font,
             size,

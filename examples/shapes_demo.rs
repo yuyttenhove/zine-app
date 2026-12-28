@@ -55,15 +55,7 @@ fn main() -> Result<(), String> {
         y: 145.,
         width: 112.,
         height: 54.,
-        kind: ObjectKind::Image {
-            asset_id,
-            fit: ImageFit::Fill,
-            crop_x: 0.5,
-            crop_y: 0.5,
-            transform: None,
-            stroke: None,
-            stroke_width: 0.3,
-        },
+        kind: ObjectKind::image(asset_id),
     };
     let mut geometry = ImageGeometry::resolve(&photo, &doc.assets[0]).unwrap();
     geometry.mirror_source(true);

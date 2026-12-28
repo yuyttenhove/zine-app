@@ -13,6 +13,17 @@ impl ZineApp {
                     .is_some_and(|other| other.story_id == layout.story_id)
         })
     }
+    pub(super) fn current_object_index(&self, id: u64) -> Option<usize> {
+        self.doc.pages[self.page]
+            .objects
+            .iter()
+            .position(|object| object.id == id)
+    }
+
+    pub(super) fn selected_object_index(&self) -> Option<usize> {
+        self.selected.and_then(|id| self.current_object_index(id))
+    }
+
     pub(super) fn select_single_element(&mut self, id: u64) {
         self.finish_text_edit();
         self.finish_crop(false);

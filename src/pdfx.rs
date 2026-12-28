@@ -841,15 +841,7 @@ mod tests {
             y: -3.,
             width: 90.,
             height: 60.,
-            kind: ObjectKind::Image {
-                asset_id: asset,
-                fit: ImageFit::Fill,
-                crop_x: 0.5,
-                crop_y: 0.5,
-                transform: None,
-                stroke: None,
-                stroke_width: 0.3,
-            },
+            kind: ObjectKind::image(asset),
         });
         let id = document.id();
         document.pages[1].objects.push(crate::model::Object {

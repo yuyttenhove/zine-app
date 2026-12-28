@@ -84,6 +84,20 @@ pub struct Object {
     pub height: f32,
     pub kind: ObjectKind,
 }
+impl ObjectKind {
+    /// Default placement for a newly imported image/vector asset.
+    pub fn image(asset_id: u64) -> Self {
+        Self::Image {
+            asset_id,
+            fit: ImageFit::Fill,
+            crop_x: 0.5,
+            crop_y: 0.5,
+            transform: None,
+            stroke: None,
+            stroke_width: default_stroke_width(),
+        }
+    }
+}
 impl Object {
     pub fn display_name(&self) -> String {
         if !self.name.trim().is_empty() {
