@@ -84,32 +84,17 @@ pub(super) fn transform(
         object.width = geometry.frame.width;
         object.height = geometry.frame.height;
         match &mut object.kind {
-            ObjectKind::Text {
-                rotation,
-                size,
-                box_style,
-                ..
-            } => {
+            ObjectKind::Text { rotation, size, .. } => {
                 *rotation = geometry.frame.rotation;
                 *size *= factor;
-                box_style.stroke_width *= factor;
             }
-            ObjectKind::Rectangle {
-                rotation,
-                stroke_width,
-                ..
-            }
-            | ObjectKind::Shape {
-                rotation,
-                stroke_width,
-                ..
-            } => {
+            ObjectKind::Rectangle { rotation, .. } | ObjectKind::Shape { rotation, .. } => {
                 *rotation = geometry.frame.rotation;
-                *stroke_width *= factor;
             }
             _ => {}
         }
     }
+    object.kind.scale_stroke_width(factor);
     object.group_rotation = normalized_angle(after.rotation);
     true
 }

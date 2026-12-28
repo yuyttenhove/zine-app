@@ -134,13 +134,7 @@ impl ZineApp {
                 paper.min + vec2(o.x, o.y) * scale,
                 vec2(o.width, o.height) * scale,
             );
-            if let ObjectKind::Image {
-                asset_id,
-                stroke,
-                stroke_width,
-                ..
-            } = o.kind
-            {
+            if let ObjectKind::Image { asset_id, .. } = o.kind {
                 let Some(asset) = self.doc.assets.iter().find(|a| a.id == asset_id) else {
                     continue;
                 };
@@ -160,7 +154,9 @@ impl ZineApp {
                         MUTED,
                     );
                 }
-                paint_image_stroke(&p, &g, paper, scale, stroke, stroke_width);
+                if let Some((rgb, width)) = o.kind.stroke() {
+                    paint_image_stroke(&p, &g, paper, scale, Some(rgb), width);
+                }
                 if !interactive {
                     continue;
                 }
@@ -632,13 +628,7 @@ impl ZineApp {
             return;
         };
         let object = self.doc.pages[page].objects[index].clone();
-        let ObjectKind::Image {
-            asset_id,
-            stroke,
-            stroke_width,
-            ..
-        } = object.kind
-        else {
+        let ObjectKind::Image { asset_id, .. } = object.kind else {
             return;
         };
         let Some(asset) = self.doc.assets.iter().find(|a| a.id == asset_id) else {
@@ -659,7 +649,9 @@ impl ZineApp {
             );
             paint_image(&p, &texture, &g, paper, scale, true, Color32::WHITE);
         }
-        paint_image_stroke(&p, &g, paper, scale, stroke, stroke_width);
+        if let Some((rgb, width)) = object.kind.stroke() {
+            paint_image_stroke(&p, &g, paper, scale, Some(rgb), width);
+        }
         let source = g.image_corners().map(|v| screen(v, paper, scale));
         let body = ui
             .interact(
@@ -1351,43 +1343,18 @@ fn clip_polygon(
 }
 
 pub(super) fn paint_rectangle(p: &egui::Painter, object: &Object, paper: Rect, scale: f32) {
-    let (color, fill_enabled, stroke, stroke_width) = match object.kind {
-        ObjectKind::Text { box_style, .. } => (
-            box_style.fill,
-            box_style.fill_enabled,
-            box_style.stroke,
-            box_style.stroke_width,
-        ),
-        ObjectKind::Rectangle {
-            color,
-            fill_enabled,
-            stroke,
-            stroke_width,
-            ..
-        }
-        | ObjectKind::Shape {
-            color,
-            fill_enabled,
-            stroke,
-            stroke_width,
-            ..
-        } => (color, fill_enabled, stroke, stroke_width),
-        _ => return,
+    let Some(g) = zine::typography::text_geometry(object) else {
+        return;
     };
-    let g = zine::typography::text_geometry(object).unwrap();
+    let appearance = object.kind.frame_appearance();
     let corners = g.frame_corners().map(|point| screen(point, paper, scale));
-    let fill = if fill_enabled {
-        Color32::from_rgb(color[0], color[1], color[2])
-    } else {
-        Color32::TRANSPARENT
+    let fill = match appearance.fill {
+        Some((color, true)) => Color32::from_rgb(color[0], color[1], color[2]),
+        _ => Color32::TRANSPARENT,
     };
-    let stroke = stroke
-        .map(|rgb| {
-            Stroke::new(
-                stroke_width * scale,
-                Color32::from_rgb(rgb[0], rgb[1], rgb[2]),
-            )
-        })
+    let stroke = appearance
+        .stroke
+        .map(|(rgb, width)| Stroke::new(width * scale, Color32::from_rgb(rgb[0], rgb[1], rgb[2])))
         .unwrap_or(Stroke::NONE);
     match object.kind {
         ObjectKind::Shape {

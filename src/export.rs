@@ -34,6 +34,15 @@ fn paint_color(ops: &mut Vec<Operation>, pipeline: &ColorPipeline, rgb: [u8; 3])
     }
 }
 
+fn paint_stroke_color(ops: &mut Vec<Operation>, pipeline: &ColorPipeline, rgb: [u8; 3]) {
+    if pipeline.is_cmyk() {
+        ops.push(op("CS", vec![Object::Name(b"CS1".to_vec())]));
+        ops.push(op("SCN", nums(&pipeline.color(rgb))));
+    } else {
+        ops.push(op("RG", nums(&pipeline.color(rgb))));
+    }
+}
+
 fn validate(doc: &Document) -> Result<(), String> {
     crate::fonts::validate_document(doc)?;
     crate::fonts::register_document(doc)?;
@@ -634,12 +643,7 @@ pub fn export_pdf_with_progress(
                     paint_color(&mut ops, &pipeline, box_style.fill);
                 }
                 if let Some(rgb) = box_style.stroke {
-                    if pipeline.is_cmyk() {
-                        ops.push(op("CS", vec![Object::Name(b"CS1".to_vec())]));
-                        ops.push(op("SCN", nums(&pipeline.color(rgb))));
-                    } else {
-                        ops.push(op("RG", nums(&pipeline.color(rgb))));
-                    }
+                    paint_stroke_color(&mut ops, &pipeline, rgb);
                     ops.push(op("w", nums(&[box_style.stroke_width * PT])));
                 }
                 if box_style.fill_enabled || box_style.stroke.is_some() {
@@ -688,12 +692,7 @@ pub fn export_pdf_with_progress(
                         paint_color(&mut ops, &pipeline, *rgb);
                     }
                     if let Some(rgb) = stroke {
-                        if pipeline.is_cmyk() {
-                            ops.push(op("CS", vec![Object::Name(b"CS1".to_vec())]));
-                            ops.push(op("SCN", nums(&pipeline.color(*rgb))));
-                        } else {
-                            ops.push(op("RG", nums(&pipeline.color(*rgb))));
-                        }
+                        paint_stroke_color(&mut ops, &pipeline, *rgb);
                         ops.push(op("w", nums(&[*stroke_width * PT])));
                     }
                     match object.kind {
@@ -759,12 +758,7 @@ pub fn export_pdf_with_progress(
                         return Err(format!("Image {} has invalid geometry.", object.id));
                     }
                     if let Some(rgb) = stroke {
-                        if pipeline.is_cmyk() {
-                            ops.push(op("CS", vec![Object::Name(b"CS1".to_vec())]));
-                            ops.push(op("SCN", nums(&pipeline.color(*rgb))));
-                        } else {
-                            ops.push(op("RG", nums(&pipeline.color(*rgb))));
-                        }
+                        paint_stroke_color(&mut ops, &pipeline, *rgb);
                         ops.push(op("w", nums(&[*stroke_width * PT])));
                         for (i, corner) in corners.iter().enumerate() {
                             ops.push(op(
