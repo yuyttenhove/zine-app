@@ -549,8 +549,6 @@ impl ZineApp {
         if ui.button("Place on current page").clicked() {
             self.place_image(id);
         }
-        ui.add_enabled(false, egui::Button::new("Reveal original"))
-            .on_hover_text("Coming soon");
         if usage.is_empty() && ui.button("Remove unused asset").clicked() {
             self.doc.assets.retain(|asset| asset.id != id);
             self.asset = None;
