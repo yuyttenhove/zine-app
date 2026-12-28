@@ -96,18 +96,12 @@ impl ZineApp {
                         .num_columns(4)
                         .spacing([7., 8.])
                         .show(ui, |ui| {
-                            ui.label("X");
-                            number(ui, &mut geometry.frame.x, " mm");
-                            ui.label("Y");
-                            number(ui, &mut geometry.frame.y, " mm");
-                            ui.end_row();
-                            ui.label("W");
+                            xy_row(ui, &mut geometry.frame.x, &mut geometry.frame.y);
                             if number(ui, &mut w, " mm") {
                                 let factor = w.max(0.5) / before.width;
                                 geometry.frame.width = w.max(0.5);
                                 geometry.frame.height = before.height * factor;
                             }
-                            ui.label("H");
                             if number(ui, &mut h, " mm") {
                                 let factor = h.max(0.5) / before.height;
                                 geometry.frame.height = h.max(0.5);
@@ -148,11 +142,7 @@ impl ZineApp {
                     .num_columns(4)
                     .spacing([7., 8.])
                     .show(ui, |ui| {
-                        ui.label("X");
-                        changed |= number(ui, &mut x, " mm");
-                        ui.label("Y");
-                        changed |= number(ui, &mut y, " mm");
-                        ui.end_row();
+                        changed |= xy_row(ui, &mut x, &mut y);
                         ui.label("W");
                         changed |= number(ui, &mut w, " mm");
                         ui.label("H");
@@ -246,11 +236,7 @@ impl ZineApp {
                 .num_columns(4)
                 .spacing([7., 8.])
                 .show(ui, |ui| {
-                    ui.label("X");
-                    number(ui, &mut x, " mm");
-                    ui.label("Y");
-                    number(ui, &mut y, " mm");
-                    ui.end_row();
+                    xy_row(ui, &mut x, &mut y);
                     ui.label("W");
                     number(ui, &mut w, " mm");
                     ui.end_row();
@@ -529,6 +515,15 @@ fn appearance_controls(
         }
     });
 }
+fn xy_row(ui: &mut egui::Ui, x: &mut f32, y: &mut f32) -> bool {
+    ui.label("X");
+    let changed_x = number(ui, x, " mm");
+    ui.label("Y");
+    let changed_y = number(ui, y, " mm");
+    ui.end_row();
+    changed_x || changed_y
+}
+
 fn number(ui: &mut egui::Ui, value: &mut f32, suffix: &str) -> bool {
     ui.add_sized(
         [78., 28.],

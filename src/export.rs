@@ -43,6 +43,19 @@ fn paint_stroke_color(ops: &mut Vec<Operation>, pipeline: &ColorPipeline, rgb: [
     }
 }
 
+fn paint_stroke(
+    ops: &mut Vec<Operation>,
+    pipeline: &ColorPipeline,
+    stroke: Option<([u8; 3], f32)>,
+) -> bool {
+    let Some((rgb, width)) = stroke else {
+        return false;
+    };
+    paint_stroke_color(ops, pipeline, rgb);
+    ops.push(op("w", nums(&[width * PT])));
+    true
+}
+
 fn validate(doc: &Document) -> Result<(), String> {
     crate::fonts::validate_document(doc)?;
     crate::fonts::register_document(doc)?;
@@ -636,27 +649,25 @@ pub fn export_pdf_with_progress(
                     ));
                 }
             }
-            if let ObjectKind::Text { box_style, .. } = object.kind {
+            if matches!(object.kind, ObjectKind::Text { .. }) {
+                let appearance = object.kind.frame_appearance();
+                let (fill, fill_enabled) = match appearance.fill {
+                    Some((fill, enabled)) => (fill, enabled),
+                    None => ([0; 3], false),
+                };
                 // Paint the frame before installing the text-only clip, so the
                 // centered outline remains visible outside the glyph bounds.
-                if box_style.fill_enabled {
-                    paint_color(&mut ops, &pipeline, box_style.fill);
+                if fill_enabled {
+                    paint_color(&mut ops, &pipeline, fill);
                 }
-                if let Some(rgb) = box_style.stroke {
-                    paint_stroke_color(&mut ops, &pipeline, rgb);
-                    ops.push(op("w", nums(&[box_style.stroke_width * PT])));
-                }
-                if box_style.fill_enabled || box_style.stroke.is_some() {
+                let has_stroke = paint_stroke(&mut ops, &pipeline, appearance.stroke);
+                if fill_enabled || has_stroke {
                     ops.push(op("re", nums(&[x, y, w, h])));
                     ops.push(op(
-                        if box_style.fill_enabled {
-                            if box_style.stroke.is_some() {
-                                "B"
-                            } else {
-                                "f"
-                            }
-                        } else {
-                            "S"
+                        match (fill_enabled, has_stroke) {
+                            (true, true) => "B",
+                            (true, false) => "f",
+                            _ => "S",
                         },
                         vec![],
                     ));
@@ -669,15 +680,11 @@ pub fn export_pdf_with_progress(
                 ObjectKind::Rectangle {
                     color: rgb,
                     fill_enabled,
-                    stroke,
-                    stroke_width,
                     ..
                 }
                 | ObjectKind::Shape {
                     color: rgb,
                     fill_enabled,
-                    stroke,
-                    stroke_width,
                     ..
                 } => {
                     let line = matches!(
@@ -691,10 +698,7 @@ pub fn export_pdf_with_progress(
                     if fill_enabled {
                         paint_color(&mut ops, &pipeline, *rgb);
                     }
-                    if let Some(rgb) = stroke {
-                        paint_stroke_color(&mut ops, &pipeline, *rgb);
-                        ops.push(op("w", nums(&[*stroke_width * PT])));
-                    }
+                    let has_stroke = paint_stroke(&mut ops, &pipeline, object.kind.stroke());
                     match object.kind {
                         ObjectKind::Shape {
                             shape: crate::model::ShapeKind::Ellipse,
@@ -725,26 +729,16 @@ pub fn export_pdf_with_progress(
                         _ => ops.push(op("re", nums(&[x, y, w, h]))),
                     }
                     ops.push(op(
-                        if fill_enabled {
-                            if stroke.is_some() {
-                                "B"
-                            } else {
-                                "f"
-                            }
-                        } else if stroke.is_some() {
-                            "S"
-                        } else {
-                            "n"
+                        match (fill_enabled, has_stroke) {
+                            (true, true) => "B",
+                            (true, false) => "f",
+                            (false, true) => "S",
+                            (false, false) => "n",
                         },
                         vec![],
                     ));
                 }
-                ObjectKind::Image {
-                    asset_id,
-                    stroke,
-                    stroke_width,
-                    ..
-                } => {
+                ObjectKind::Image { asset_id, .. } => {
                     let (id, _, _) = images[asset_id];
                     let asset = doc
                         .assets
@@ -757,9 +751,7 @@ pub fn export_pdf_with_progress(
                     if corners.iter().flatten().any(|v| !v.is_finite()) {
                         return Err(format!("Image {} has invalid geometry.", object.id));
                     }
-                    if let Some(rgb) = stroke {
-                        paint_stroke_color(&mut ops, &pipeline, *rgb);
-                        ops.push(op("w", nums(&[*stroke_width * PT])));
+                    if paint_stroke(&mut ops, &pipeline, object.kind.stroke()) {
                         for (i, corner) in corners.iter().enumerate() {
                             ops.push(op(
                                 if i == 0 { "m" } else { "l" },
