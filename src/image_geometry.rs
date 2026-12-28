@@ -211,15 +211,7 @@ impl ImageGeometry {
 mod tests {
     use super::*;
     fn asset() -> Asset {
-        Asset {
-            id: 2,
-            name: "Landscape".into(),
-            path: "media/a.png".into(),
-            width: 1200,
-            height: 600,
-            folder: String::new(),
-            tags: vec![],
-        }
+        Asset::new(2, "Landscape", "media/a.png", 1200, 600)
     }
     fn object(fit: ImageFit) -> Object {
         Object {

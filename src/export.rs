@@ -1344,15 +1344,8 @@ mod tests {
             .save(dir.path().join("photo.png"))
             .unwrap();
         let mut doc = example();
-        doc.assets.push(Asset {
-            id: 200,
-            name: "photo.png".into(),
-            path: "photo.png".into(),
-            width: 40,
-            height: 20,
-            folder: String::new(),
-            tags: vec![],
-        });
+        doc.assets
+            .push(Asset::new(200, "photo.png", "photo.png", 40, 20));
         doc.pages[0].objects.push(Frame {
             group_id: None,
             name: String::new(),
@@ -1393,15 +1386,8 @@ mod tests {
     }
     fn transformed_image_doc(transform: Option<ImageTransform>) -> Document {
         let mut doc = example();
-        doc.assets.push(Asset {
-            id: 200,
-            name: "photo.png".into(),
-            path: "photo.png".into(),
-            width: 40,
-            height: 20,
-            folder: String::new(),
-            tags: vec![],
-        });
+        doc.assets
+            .push(Asset::new(200, "photo.png", "photo.png", 40, 20));
         doc.pages[0].objects = vec![Frame {
             group_id: None,
             name: String::new(),
@@ -1801,15 +1787,8 @@ mod tests {
         assert!(export_pdf(&doc, &project, &output).is_err());
         assert_eq!(std::fs::read(&output).unwrap(), b"previous PDF sentinel");
         doc = example();
-        doc.assets.push(Asset {
-            id: 200,
-            name: "original".into(),
-            path: "original.png".into(),
-            width: 40,
-            height: 20,
-            folder: String::new(),
-            tags: vec![],
-        });
+        doc.assets
+            .push(Asset::new(200, "original", "original.png", 40, 20));
         let original = dir.path().join("original.png");
         std::fs::write(&original, b"original sentinel").unwrap();
         assert!(export_pdf(&doc, &project, &original).is_err());

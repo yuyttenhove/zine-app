@@ -820,15 +820,9 @@ mod tests {
         image::RgbaImage::from_pixel(24, 16, image::Rgba([190, 80, 35, 128]))
             .save(directory.join("alpha.png"))
             .unwrap();
-        document.assets.push(Asset {
-            id: asset,
-            name: "Transparent photo".into(),
-            path: "alpha.png".into(),
-            width: 24,
-            height: 16,
-            folder: String::new(),
-            tags: vec![],
-        });
+        document
+            .assets
+            .push(Asset::new(asset, "Transparent photo", "alpha.png", 24, 16));
         let id = document.id();
         document.pages[0].objects.push(crate::model::Object {
             id,

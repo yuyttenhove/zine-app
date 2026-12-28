@@ -933,23 +933,21 @@ impl ZineApp {
         let available_height = (s.height - s.margin_top - s.margin_bottom).max(1.);
         let factor = (available_width / asset.width.max(1) as f32)
             .min(available_height / asset.height.max(1) as f32);
-        self.doc.pages[self.page].objects.push(Object {
-            group_id: None,
-            name: String::new(),
-            locked: false,
-            group_rotation: 0.,
-            group_name: String::new(),
-            id: oid,
-            x: if s.facing && self.page % 2 == 1 {
-                s.margin_outside
-            } else {
-                s.margin_inside
-            },
-            y: s.margin_top,
-            width: asset.width.max(1) as f32 * factor,
-            height: asset.height.max(1) as f32 * factor,
+        let x = if s.facing && self.page % 2 == 1 {
+            s.margin_outside
+        } else {
+            s.margin_inside
+        };
+        self.doc.pages[self.page].objects.push(Object::with_kind(
+            oid,
+            [
+                x,
+                s.margin_top,
+                asset.width.max(1) as f32 * factor,
+                asset.height.max(1) as f32 * factor,
+            ],
             kind,
-        });
+        ));
         self.selected = Some(oid);
         self.mode = Mode::Edit;
         self.canvas_scroll_to = Some(self.page);
@@ -958,40 +956,13 @@ impl ZineApp {
     fn add_object(&mut self, tool: Tool) {
         let id = self.doc.id();
         let kind = match tool {
-            Tool::Text => ObjectKind::Text {
-                text: String::new(),
-                size: 14.,
-                color: [35, 37, 39],
-                font: Default::default(),
-                alignment: Default::default(),
-                next_frame: None,
-                rotation: 0.,
-                underline: false,
-                box_style: Default::default(),
-                runs: Vec::new(),
-            },
-            Tool::Rectangle => ObjectKind::Rectangle {
-                color: [120, 150, 155],
-                fill_enabled: true,
-                stroke: None,
-                stroke_width: 0.3,
-                rotation: 0.,
-            },
+            Tool::Text => ObjectKind::text("", 14., [35, 37, 39]),
+            Tool::Rectangle => ObjectKind::rectangle([120, 150, 155]),
             _ => return,
         };
-        self.doc.pages[self.page].objects.push(Object {
-            group_id: None,
-            name: String::new(),
-            locked: false,
-            group_rotation: 0.,
-            group_name: String::new(),
-            id,
-            x: 15.,
-            y: 18.,
-            width: 100.,
-            height: 35.,
-            kind,
-        });
+        self.doc.pages[self.page]
+            .objects
+            .push(Object::with_kind(id, [15., 18., 100., 35.], kind));
         self.selected = Some(id);
         if tool == Tool::Text {
             self.begin_text_edit(self.page, id);
@@ -1374,15 +1345,13 @@ mod tests {
         app.doc.add_page();
         app.add_object(Tool::Rectangle);
         let pages = app.doc.pages.clone();
-        let incoming = Asset {
-            id: worker_next_id,
-            name: "new.png".into(),
-            path: format!("test.assets/originals/{worker_next_id}.png"),
-            width: 400,
-            height: 300,
-            folder: String::new(),
-            tags: vec![],
-        };
+        let incoming = Asset::new(
+            worker_next_id,
+            "new.png",
+            format!("test.assets/originals/{worker_next_id}.png"),
+            400,
+            300,
+        );
         app.apply_import(vec![incoming], vec![], storage::ImportReport::default());
         assert!(!app.importing);
         assert_eq!(app.doc.title, "Edited while import runs");
@@ -1485,24 +1454,8 @@ mod tests {
         let asset_id = app.doc.id();
         let next_id = app.doc.id();
         app.doc.assets = vec![
-            Asset {
-                id: asset_id,
-                name: "one".into(),
-                path: "media/1.png".into(),
-                width: 1200,
-                height: 800,
-                folder: String::new(),
-                tags: vec![],
-            },
-            Asset {
-                id: next_id,
-                name: "two".into(),
-                path: "media/2.png".into(),
-                width: 600,
-                height: 1200,
-                folder: String::new(),
-                tags: vec![],
-            },
+            Asset::new(asset_id, "one", "media/1.png", 1200, 800),
+            Asset::new(next_id, "two", "media/2.png", 600, 1200),
         ];
         app.place_image(asset_id);
         let (index, _, mut g) = app.selected_image().unwrap();

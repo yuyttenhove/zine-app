@@ -436,15 +436,9 @@ mod tests {
         app.path = None;
         app.doc = Document::default();
         let asset_id = app.doc.id();
-        app.doc.assets.push(Asset {
-            id: asset_id,
-            name: "test".into(),
-            path: "media/test.png".into(),
-            width: 1200,
-            height: 800,
-            folder: String::new(),
-            tags: vec![],
-        });
+        app.doc
+            .assets
+            .push(Asset::new(asset_id, "test", "media/test.png", 1200, 800));
         let point = pos2(130., 160.);
         drop_frame(&mut app, &ctx, point, None, None);
         drop_frame(&mut app, &ctx, point, Some(true), Some(asset_id));
@@ -795,15 +789,9 @@ mod interaction_tests {
                 page.objects.clear();
             }
             let asset = app.doc.id();
-            app.doc.assets.push(Asset {
-                id: asset,
-                name: "test".into(),
-                path: "media/test.png".into(),
-                width: 200,
-                height: 200,
-                folder: String::new(),
-                tags: vec![],
-            });
+            app.doc
+                .assets
+                .push(Asset::new(asset, "test", "media/test.png", 200, 200));
             let id = app.doc.id();
             let object_kind = match kind {
                 1 => ObjectKind::Image {

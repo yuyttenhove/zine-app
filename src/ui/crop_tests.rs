@@ -11,37 +11,21 @@ fn fixture(fit: ImageFit) -> (egui::Context, ZineApp) {
     app.doc.settings.width = 500.;
     app.doc.settings.height = 500.;
     let asset_id = app.doc.id();
-    app.doc.assets.push(Asset {
-        id: asset_id,
-        name: "Landscape".into(),
-        path: "media/landscape.png".into(),
-        width: 1200,
-        height: 600,
-        folder: String::new(),
-        tags: vec![],
-    });
+    app.doc.assets.push(Asset::new(
+        asset_id,
+        "Landscape",
+        "media/landscape.png",
+        1200,
+        600,
+    ));
     let id = app.doc.id();
-    app.doc.pages[0].objects.push(Object {
-        group_id: None,
-        name: String::new(),
-        locked: false,
-        group_rotation: 0.,
-        group_name: String::new(),
-        id,
-        x: 60.,
-        y: 80.,
-        width: 100.,
-        height: 100.,
-        kind: ObjectKind::Image {
-            asset_id,
-            fit,
-            crop_x: 0.5,
-            crop_y: 0.5,
-            transform: None,
-            stroke: None,
-            stroke_width: 0.3,
-        },
-    });
+    let mut kind = ObjectKind::image(asset_id);
+    if let ObjectKind::Image { fit: image_fit, .. } = &mut kind {
+        *image_fit = fit;
+    }
+    app.doc.pages[0]
+        .objects
+        .push(Object::with_kind(id, [60., 80., 100., 100.], kind));
     app.page = 0;
     app.selected = Some(id);
     app.path = None;

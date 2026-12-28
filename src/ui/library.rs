@@ -1069,15 +1069,13 @@ mod drag_preview_tests {
         let ctx = egui::Context::default();
         let mut app = ZineApp::new(&ctx);
         let id = app.doc.id();
-        app.doc.assets.push(Asset {
+        app.doc.assets.push(Asset::new(
             id,
-            name: "Landscape".into(),
-            path: "media/landscape.png".into(),
-            width: 1200,
-            height: 800,
-            folder: String::new(),
-            tags: vec![],
-        });
+            "Landscape",
+            "media/landscape.png",
+            1200,
+            800,
+        ));
         let texture_id = app.assets.insert_page_texture(&ctx, id);
         let render = |app: &mut ZineApp, pos: egui::Pos2, pressed: Option<bool>| {
             let mut events = vec![egui::Event::PointerMoved(pos)];

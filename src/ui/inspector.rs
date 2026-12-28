@@ -549,15 +549,9 @@ mod crop_action_tests {
         let mut app = ZineApp::new(&ctx);
         app.path = None;
         let id = app.doc.id();
-        app.doc.assets.push(Asset {
-            id,
-            name: "Landscape".into(),
-            path: "media/test.png".into(),
-            width: 1200,
-            height: 800,
-            folder: String::new(),
-            tags: vec![],
-        });
+        app.doc
+            .assets
+            .push(Asset::new(id, "Landscape", "media/test.png", 1200, 800));
         app.place_image(id);
         let original = app.doc.pages[0].objects[0].clone();
         app.start_crop();

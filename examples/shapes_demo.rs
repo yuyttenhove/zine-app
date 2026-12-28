@@ -34,15 +34,13 @@ fn main() -> Result<(), String> {
     doc.pages.truncate(1);
     doc.settings.facing = false;
     let asset_id = doc.id();
-    doc.assets.push(Asset {
-        id: asset_id,
-        name: "Asymmetric color blocks".into(),
-        path: "asymmetric-source.png".into(),
-        width: 900,
-        height: 600,
-        folder: String::new(),
-        tags: vec![],
-    });
+    doc.assets.push(Asset::new(
+        asset_id,
+        "Asymmetric color blocks",
+        "asymmetric-source.png",
+        900,
+        600,
+    ));
     let id = doc.id();
     let mut photo = Object {
         id,

@@ -798,30 +798,13 @@ mod tests {
         let mut app = ZineApp::new(&ctx);
         app.doc.pages[0].objects.clear();
         let id = app.doc.id();
-        app.doc.pages[0].objects.push(zine::model::Object {
-            group_id: None,
-            name: String::new(),
-            locked: false,
-            group_rotation: 0.,
-            group_name: String::new(),
+        app.doc.pages[0].objects.push(zine::model::Object::text(
             id,
-            x: 10.,
-            y: 10.,
-            width: 40.,
-            height: 20.,
-            kind: ObjectKind::Text {
-                text: String::new(),
-                size: 14.,
-                color: [15, 20, 25],
-                font: Default::default(),
-                alignment: Default::default(),
-                next_frame: None,
-                rotation: 0.,
-                underline: false,
-                box_style: Default::default(),
-                runs: Vec::new(),
-            },
-        });
+            [10., 10., 40., 20.],
+            "",
+            14.,
+            [15, 20, 25],
+        ));
         (ctx, app, id)
     }
     fn bounds() -> Rect {

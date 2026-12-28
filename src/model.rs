@@ -97,6 +97,98 @@ impl ObjectKind {
             stroke_width: default_stroke_width(),
         }
     }
+    pub fn text(text: impl Into<String>, size: f32, color: [u8; 3]) -> Self {
+        Self::text_with_font(text, TextFont::default(), size, color)
+    }
+    pub fn text_with_font(
+        text: impl Into<String>,
+        font: TextFont,
+        size: f32,
+        color: [u8; 3],
+    ) -> Self {
+        Self::Text {
+            text: text.into(),
+            size,
+            color,
+            font,
+            alignment: TextAlign::default(),
+            next_frame: None,
+            rotation: 0.,
+            underline: false,
+            box_style: TextBoxStyle::default(),
+            runs: Vec::new(),
+        }
+    }
+    pub fn rectangle(color: [u8; 3]) -> Self {
+        Self::Rectangle {
+            color,
+            fill_enabled: true,
+            stroke: None,
+            stroke_width: default_stroke_width(),
+            rotation: 0.,
+        }
+    }
+    pub fn shape(
+        shape: ShapeKind,
+        color: [u8; 3],
+        fill_enabled: bool,
+        stroke: Option<[u8; 3]>,
+        rotation: f32,
+    ) -> Self {
+        Self::Shape {
+            shape,
+            color,
+            fill_enabled,
+            stroke,
+            stroke_width: default_stroke_width(),
+            rotation,
+        }
+    }
+}
+impl Object {
+    pub fn with_kind(id: u64, [x, y, width, height]: [f32; 4], kind: ObjectKind) -> Self {
+        Self {
+            id,
+            group_id: None,
+            name: String::new(),
+            locked: false,
+            group_rotation: 0.,
+            group_name: String::new(),
+            x,
+            y,
+            width,
+            height,
+            kind,
+        }
+    }
+    pub fn text(
+        id: u64,
+        rect: [f32; 4],
+        text: impl Into<String>,
+        size: f32,
+        color: [u8; 3],
+    ) -> Self {
+        Self::with_kind(id, rect, ObjectKind::text(text, size, color))
+    }
+}
+impl Asset {
+    pub fn new(
+        id: u64,
+        name: impl Into<String>,
+        path: impl Into<String>,
+        width: u32,
+        height: u32,
+    ) -> Self {
+        Self {
+            id,
+            name: name.into(),
+            path: path.into(),
+            width,
+            height,
+            folder: String::new(),
+            tags: Vec::new(),
+        }
+    }
 }
 impl Object {
     pub fn display_name(&self) -> String {
