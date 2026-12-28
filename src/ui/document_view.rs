@@ -541,7 +541,7 @@ mod tests {
 #[cfg(test)]
 mod interaction_tests {
     use super::*;
-    use egui::{Event, Modifiers, PointerButton};
+    use egui::{Event, Modifiers};
 
     fn frame(ctx: &egui::Context, app: &mut ZineApp, events: Vec<Event>) {
         frame_with_modifiers(ctx, app, events, Modifiers::NONE);
@@ -553,13 +553,11 @@ mod interaction_tests {
         modifiers: Modifiers,
     ) {
         let before = app.doc.clone();
-        let _ = ctx.run(
-            egui::RawInput {
-                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(800., 600.))),
-                events,
-                modifiers,
-                ..Default::default()
-            },
+        let _ = super::super::test_support::run_frame_with_modifiers(
+            ctx,
+            [800., 600.],
+            events,
+            modifiers,
             |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| app.document_view(ui, ctx));
             },
@@ -567,12 +565,7 @@ mod interaction_tests {
         app.finish_tracking(before);
     }
     fn pointer(pos: egui::Pos2, pressed: bool) -> Event {
-        Event::PointerButton {
-            pos,
-            button: PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        }
+        super::super::test_support::pointer_button(pos, pressed)
     }
     fn space(pressed: bool) -> Event {
         Event::Key {

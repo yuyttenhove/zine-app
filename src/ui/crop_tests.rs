@@ -1,4 +1,5 @@
 //! Pointer-level regression tests for the native editor, without a graphics backend.
+use super::test_support::{pointer_button, run_frame_with_modifiers};
 use super::*;
 use egui::{pos2, vec2, Event, Modifiers, PointerButton, RawInput, Rect};
 
@@ -42,13 +43,7 @@ fn frame_modifiers(
     events: Vec<Event>,
     modifiers: Modifiers,
 ) {
-    let input = RawInput {
-        modifiers,
-        screen_rect: Some(Rect::from_min_size(pos2(0., 0.), vec2(900., 700.))),
-        events,
-        ..Default::default()
-    };
-    let _ = ctx.run(input, |ctx| {
+    let _ = run_frame_with_modifiers(ctx, [900., 700.], events, modifiers, |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
             let paper = Rect::from_min_size(pos2(50., 50.), vec2(500., 500.));
             app.draw_objects(ui, ctx, 0, paper, 1.);
@@ -59,27 +54,9 @@ fn frame_modifiers(
 
 fn drag(ctx: &egui::Context, app: &mut ZineApp, from: egui::Pos2, to: egui::Pos2) {
     frame(ctx, app, vec![Event::PointerMoved(from)]);
-    frame(
-        ctx,
-        app,
-        vec![Event::PointerButton {
-            pos: from,
-            button: PointerButton::Primary,
-            pressed: true,
-            modifiers: Modifiers::NONE,
-        }],
-    );
+    frame(ctx, app, vec![pointer_button(from, true)]);
     frame(ctx, app, vec![Event::PointerMoved(to)]);
-    frame(
-        ctx,
-        app,
-        vec![Event::PointerButton {
-            pos: to,
-            button: PointerButton::Primary,
-            pressed: false,
-            modifiers: Modifiers::NONE,
-        }],
-    );
+    frame(ctx, app, vec![pointer_button(to, false)]);
 }
 
 fn geometry(app: &ZineApp) -> ImageGeometry {

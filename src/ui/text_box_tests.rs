@@ -5,23 +5,14 @@ use zine::model::TextBoxStyle;
 
 fn fixture() -> (egui::Context, ZineApp, u64) {
     let ctx = egui::Context::default();
-    let mut app = ZineApp::new(&ctx);
-    app.doc = Document::default();
+    let mut app = super::test_support::blank_app(&ctx);
     app.mode = Mode::Edit;
     app.page = 0;
     let id = app.doc.id();
-    app.doc.pages[0].objects.push(Object {
+    app.doc.pages[0].objects.push(Object::with_kind(
         id,
-        group_id: None,
-        name: String::new(),
-        locked: false,
-        group_rotation: 0.,
-        group_name: String::new(),
-        x: 80.,
-        y: 80.,
-        width: 100.,
-        height: 55.,
-        kind: ObjectKind::Text {
+        [80., 80., 100., 55.],
+        ObjectKind::Text {
             text: "A frame with its own appearance".into(),
             size: 12.,
             color: [15, 25, 35],
@@ -38,7 +29,7 @@ fn fixture() -> (egui::Context, ZineApp, u64) {
                 stroke_width: 1.7,
             },
         },
-    });
+    ));
     app.selected = Some(id);
     (ctx, app, id)
 }

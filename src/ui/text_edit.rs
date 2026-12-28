@@ -811,30 +811,21 @@ mod tests {
         Rect::from_min_size(pos2(40., 40.), vec2(140., 50.))
     }
     fn frame(ctx: &egui::Context, app: &mut ZineApp, events: Vec<Event>) -> egui::FullOutput {
-        ctx.run(
-            RawInput {
-                screen_rect: Some(Rect::from_min_size(pos2(0., 0.), vec2(400., 300.))),
-                events,
-                ..Default::default()
-            },
-            |ctx| {
-                app.apply_text_transfer(ctx);
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    let page = app.page;
-                    let index = app
-                        .editing_text
-                        .and_then(|(_, id)| {
-                            app.doc.pages[page].objects.iter().position(|o| o.id == id)
-                        })
-                        .unwrap_or(0);
-                    app.text_on_canvas(ui, page, index, bounds(), 2.);
-                    ui.put(
-                        Rect::from_min_size(pos2(220., 40.), vec2(80., 30.)),
-                        egui::Button::new("Outside"),
-                    );
-                });
-            },
-        )
+        super::super::test_support::run_frame(ctx, [400., 300.], events, |ctx| {
+            app.apply_text_transfer(ctx);
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let page = app.page;
+                let index = app
+                    .editing_text
+                    .and_then(|(_, id)| app.doc.pages[page].objects.iter().position(|o| o.id == id))
+                    .unwrap_or(0);
+                app.text_on_canvas(ui, page, index, bounds(), 2.);
+                ui.put(
+                    Rect::from_min_size(pos2(220., 40.), vec2(80., 30.)),
+                    egui::Button::new("Outside"),
+                );
+            });
+        })
     }
     fn text(app: &ZineApp) -> &str {
         let ObjectKind::Text { text, .. } = &app.doc.pages[0].objects[0].kind else {
@@ -843,13 +834,7 @@ mod tests {
         text
     }
     fn key(key: Key) -> Event {
-        Event::Key {
-            key,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: Modifiers::NONE,
-        }
+        super::super::test_support::key_event(key)
     }
     #[test]
     fn visual_rtl_arrows_and_grapheme_delete_preserve_logical_unicode() {

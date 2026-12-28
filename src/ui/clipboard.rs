@@ -165,25 +165,11 @@ mod tests {
         let ctx = egui::Context::default();
         let mut app = ZineApp::new(&ctx);
         let id = app.doc.id();
-        app.doc.pages[0].objects.push(Object {
+        app.doc.pages[0].objects.push(Object::with_kind(
             id,
-            group_id: None,
-            name: String::new(),
-            locked: false,
-            group_rotation: 0.,
-            group_name: String::new(),
-            x: 12.,
-            y: 18.,
-            width: 20.,
-            height: 30.,
-            kind: ObjectKind::Rectangle {
-                color: [12, 34, 56],
-                stroke: None,
-                stroke_width: 0.3,
-                fill_enabled: true,
-                rotation: 0.,
-            },
-        });
+            [12., 18., 20., 30.],
+            ObjectKind::rectangle([12, 34, 56]),
+        ));
         app.selected = Some(id);
         app.mode = Mode::Edit;
         (app, ctx)
