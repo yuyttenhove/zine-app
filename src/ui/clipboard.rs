@@ -233,6 +233,7 @@ mod tests {
                     color: [20, 30, 40],
                     font: TextFont::Sans,
                     alignment: TextAlign::Left,
+                    vertical_alignment: Default::default(),
                     next_frame,
                     rotation: 0.,
                     underline: false,

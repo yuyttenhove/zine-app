@@ -14,6 +14,7 @@ ICONS = {
     'Front': 'bring-to-front', 'Back': 'send-to-back', 'Forward': 'arrow-up', 'Backward': 'arrow-down', 'RotateLeft': 'rotate-cw',
     'MirrorHorizontal': 'mirror-horizontal', 'MirrorVertical': 'mirror-horizontal', 'Rotate': 'rotate-cw', 'Check': 'check', 'Minimize': 'minus',
     'Maximize': 'square', 'Restore': 'copy', 'Close': 'x', 'ChevronDown': 'chevron-down', 'ChevronUp': 'chevron-down',
+    'TextAlignTop': 'vertical-align-top', 'TextAlignMiddle': 'vertical-align-middle', 'TextAlignBottom': 'vertical-align-bottom',
 }
 
 def arc(start, args):

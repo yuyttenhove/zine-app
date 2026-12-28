@@ -1079,7 +1079,7 @@ impl eframe::App for ZineApp {
         }
         if shortcuts.5 && !ctx.wants_keyboard_input() {
             if self.mode == Mode::Media {
-                self.delete_selected_assets();
+                self.delete_selected_media();
             } else {
                 self.delete_selection();
             }

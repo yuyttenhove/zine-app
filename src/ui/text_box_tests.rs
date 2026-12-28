@@ -18,6 +18,7 @@ fn fixture() -> (egui::Context, ZineApp, u64) {
             color: [15, 25, 35],
             font: TextFont::Sans,
             alignment: TextAlign::Left,
+            vertical_alignment: Default::default(),
             next_frame: None,
             rotation: 31.,
             underline: false,

@@ -855,6 +855,7 @@ mod tests {
                 color: [20; 3],
                 font: TextFont::MonoItalic,
                 alignment: TextAlign::Left,
+                vertical_alignment: Default::default(),
                 next_frame: None,
                 rotation: 13.,
                 underline: false,

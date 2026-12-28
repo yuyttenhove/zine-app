@@ -50,6 +50,7 @@ fn text(
             color,
             font,
             alignment: TextAlign::Left,
+            vertical_alignment: Default::default(),
             next_frame: None,
             rotation: 0.,
             underline: false,

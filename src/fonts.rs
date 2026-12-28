@@ -1016,6 +1016,7 @@ mod tests {
                 color: [20; 3],
                 font: TextFont::System(id),
                 alignment: TextAlign::Right,
+                vertical_alignment: Default::default(),
                 next_frame: None,
                 rotation: 0.,
                 underline: false,

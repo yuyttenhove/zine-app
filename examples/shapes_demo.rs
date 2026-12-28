@@ -77,6 +77,7 @@ fn main() -> Result<(), String> {
             color: [35, 53, 64],
             font: TextFont::SansBold,
             alignment: TextAlign::Center,
+            vertical_alignment: Default::default(),
             next_frame: None,
             rotation: 0.,
             underline: false,

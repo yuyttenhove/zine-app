@@ -120,6 +120,7 @@ impl ObjectKind {
             color,
             font,
             alignment: TextAlign::default(),
+            vertical_alignment: VerticalAlign::default(),
             next_frame: None,
             rotation: 0.,
             underline: false,
@@ -346,6 +347,8 @@ pub enum ObjectKind {
         #[serde(default)]
         alignment: TextAlign,
         #[serde(default)]
+        vertical_alignment: VerticalAlign,
+        #[serde(default)]
         next_frame: Option<u64>,
         #[serde(default)]
         rotation: f32,
@@ -504,6 +507,13 @@ pub enum TextAlign {
     Left,
     Center,
     Right,
+}
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub enum VerticalAlign {
+    #[default]
+    Top,
+    Center,
+    Bottom,
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 pub enum ImageFit {

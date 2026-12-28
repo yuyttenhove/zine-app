@@ -15,6 +15,8 @@ pub(super) struct MediaState {
     pub rename: Option<(String, String)>,
     pub selected_assets: HashSet<u64>,
     pub asset_anchor: Option<u64>,
+    pub selected_fonts: HashSet<u64>,
+    pub font_anchor: Option<u64>,
 }
 impl Default for MediaState {
     fn default() -> Self {
@@ -26,6 +28,8 @@ impl Default for MediaState {
             rename: None,
             selected_assets: HashSet::new(),
             asset_anchor: None,
+            selected_fonts: HashSet::new(),
+            font_anchor: None,
         }
     }
 }
@@ -212,16 +216,20 @@ impl ZineApp {
                     self.import(None);
                 }
             }
-            let selected = self.selected_asset_ids();
+            let selected = if self.media.category == MediaCategory::Fonts {
+                self.selected_font_ids().len()
+            } else {
+                self.selected_asset_ids().len()
+            };
             if ui
                 .add_enabled(
-                    self.job.is_none() && !selected.is_empty(),
+                    self.job.is_none() && selected > 0,
                     egui::Button::new("Delete"),
                 )
-                .on_hover_text("Remove selected unused images from the media library")
+                .on_hover_text("Remove selected unused files from the media library")
                 .clicked()
             {
-                self.delete_selected_assets();
+                self.delete_selected_media();
             }
         });
     }
@@ -266,6 +274,8 @@ impl ZineApp {
                 self.asset = None;
                 self.media.selected_assets.clear();
                 self.media.asset_anchor = None;
+                self.media.selected_fonts.clear();
+                self.media.font_anchor = None;
                 self.media.font = None;
             }
         }
@@ -698,7 +708,7 @@ impl ZineApp {
             ),
             Color32::WHITE,
         );
-        if self.media.font == Some(id) {
+        if self.font_selected(id) {
             ui.painter().rect_stroke(
                 rect,
                 3.,
@@ -712,13 +722,23 @@ impl ZineApp {
             ))
             .truncate(),
         );
+        if response.secondary_clicked() && !self.font_selected(id) {
+            self.select_only_font(id);
+        }
         if response.clicked() {
-            self.media.font = Some(id);
-            self.asset = None;
+            let modifiers = ui.input(|input| input.modifiers);
+            self.select_font_with_modifiers(id, modifiers);
         }
         if response.double_clicked() {
+            self.select_only_font(id);
             self.use_library_font(ctx, id);
         }
+        response.context_menu(|ui| {
+            if ui.button("Delete").clicked() {
+                self.delete_selected_media();
+                ui.close_menu();
+            }
+        });
         response.on_hover_text(format!(
             "{}\nDouble-click to apply to selected text",
             font.postscript_name
@@ -903,6 +923,103 @@ impl ZineApp {
                 "Removed {removed} unused image(s); kept {kept} image(s) used in the document."
             ),
         };
+    }
+
+    fn selected_font_ids(&self) -> Vec<u64> {
+        let visible: HashSet<u64> = self.filtered_fonts().into_iter().collect();
+        let mut ids: Vec<u64> = self
+            .media
+            .selected_fonts
+            .iter()
+            .copied()
+            .filter(|id| visible.contains(id))
+            .collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    fn font_selected(&self, id: u64) -> bool {
+        self.media.selected_fonts.contains(&id)
+            || (self.media.selected_fonts.is_empty() && self.media.font == Some(id))
+    }
+
+    fn select_only_font(&mut self, id: u64) {
+        self.media.selected_fonts.clear();
+        self.media.selected_fonts.insert(id);
+        self.media.font_anchor = Some(id);
+        self.media.font = Some(id);
+        self.asset = None;
+    }
+
+    fn select_font_with_modifiers(&mut self, id: u64, modifiers: egui::Modifiers) {
+        let toggle = modifiers.ctrl || modifiers.command;
+        if modifiers.shift {
+            let ordered = self.filtered_fonts();
+            let anchor = self.media.font_anchor.unwrap_or(id);
+            if let (Some(a), Some(b)) = (
+                ordered.iter().position(|candidate| *candidate == anchor),
+                ordered.iter().position(|candidate| *candidate == id),
+            ) {
+                if !toggle {
+                    self.media.selected_fonts.clear();
+                }
+                for selected in &ordered[a.min(b)..=a.max(b)] {
+                    self.media.selected_fonts.insert(*selected);
+                }
+            } else if !toggle {
+                self.media.selected_fonts.clear();
+                self.media.selected_fonts.insert(id);
+            }
+            self.media.font = Some(id);
+        } else if toggle {
+            if !self.media.selected_fonts.remove(&id) {
+                self.media.selected_fonts.insert(id);
+                self.media.font = Some(id);
+            } else {
+                self.media.font = self.media.selected_fonts.iter().copied().min();
+            }
+            self.media.font_anchor = Some(id);
+        } else {
+            self.select_only_font(id);
+        }
+        self.asset = None;
+    }
+
+    pub(super) fn delete_selected_fonts(&mut self) {
+        let selected = self.selected_font_ids();
+        if selected.is_empty() {
+            return;
+        }
+        let mut removed = 0;
+        let mut kept = 0;
+        for id in selected {
+            if self.font_usage(id).is_empty() {
+                self.doc.fonts.retain(|font| font.id != id);
+                if self.media.font == Some(id) {
+                    self.media.font = None;
+                }
+                removed += 1;
+            } else {
+                kept += 1;
+            }
+        }
+        self.media.selected_fonts.clear();
+        self.media.font_anchor = None;
+        self.status = match (removed, kept) {
+            (removed, 0) => format!("Removed {removed} unused font(s) from the media library."),
+            (0, kept) => format!("{kept} selected font(s) are used in the document and were kept."),
+            (removed, kept) => format!(
+                "Removed {removed} unused font(s); kept {kept} font(s) used in the document."
+            ),
+        };
+    }
+
+    pub(super) fn delete_selected_media(&mut self) {
+        if self.media.category == MediaCategory::Fonts {
+            self.delete_selected_fonts();
+        } else {
+            self.delete_selected_assets();
+        }
     }
 
     pub(super) fn filtered_assets(&self) -> Vec<u64> {

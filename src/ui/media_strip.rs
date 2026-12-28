@@ -3,7 +3,16 @@ use super::*;
 
 impl ZineApp {
     pub(super) fn filmstrip(&mut self, ctx: &egui::Context) {
-        let height = if self.media_strip_open { 178. } else { 42. };
+        if self.media.category == MediaCategory::Fonts {
+            self.media.category = MediaCategory::Images;
+            self.media.font = None;
+            self.media.selected_assets.clear();
+            self.media.asset_anchor = None;
+            self.media.selected_fonts.clear();
+            self.media.font_anchor = None;
+            self.asset = None;
+        }
+        let height = if self.media_strip_open { 174. } else { 42. };
         egui::TopBottomPanel::bottom("filmstrip")
             .exact_height(height)
             .show(ctx, |ui| {
@@ -57,9 +66,8 @@ impl ZineApp {
                             egui::ComboBox::from_id_salt("strip-media-category")
                                 .width(110.)
                                 .selected_text(match self.media.category {
-                                    MediaCategory::Images => "Images",
                                     MediaCategory::Vectors => "Vector graphics",
-                                    MediaCategory::Fonts => "Fonts",
+                                    _ => "Images",
                                 })
                                 .show_ui(ui, |ui| {
                                     ui.selectable_value(
@@ -71,11 +79,6 @@ impl ZineApp {
                                         &mut self.media.category,
                                         MediaCategory::Vectors,
                                         "Vector graphics",
-                                    );
-                                    ui.selectable_value(
-                                        &mut self.media.category,
-                                        MediaCategory::Fonts,
-                                        "Fonts",
                                     );
                                 });
                             egui::ComboBox::from_id_salt("filmstrip_folder")
@@ -129,15 +132,10 @@ impl ZineApp {
                             );
                         },
                     );
-                    ui.add_space(8.);
+                    ui.add_space(4.);
                     ui.separator();
                 });
-                let fonts = self.media.category == MediaCategory::Fonts;
-                let ids = if fonts {
-                    self.filtered_fonts()
-                } else {
-                    self.filtered_assets()
-                };
+                let ids = self.filtered_assets();
                 let strip = egui::ScrollArea::horizontal()
                     .id_salt("project-media-strip")
                     .horizontal_scroll_offset(self.media.strip_scroll)
@@ -157,11 +155,7 @@ impl ZineApp {
                                     .max_rect(rect)
                                     .layout(egui::Layout::top_down(egui::Align::Min)),
                             );
-                            if fonts {
-                                self.font_tile(&mut tile, ctx, *id, egui::vec2(132., 90.));
-                            } else {
-                                self.asset_tile(&mut tile, ctx, *id, egui::vec2(132., 90.), true);
-                            }
+                            self.asset_tile(&mut tile, ctx, *id, egui::vec2(132., 90.), true);
                         }
                         if ids.is_empty() {
                             ui.label(

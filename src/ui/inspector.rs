@@ -184,8 +184,8 @@ impl ZineApp {
                 return;
             }
             if matches!(original.kind, ObjectKind::Text { .. }) {
-                self.text_style_controls(ui, false);
                 ui.separator();
+                self.text_style_controls(ui, false);
             }
             if self.selected_image().is_some() {
                 self.inspect_image_details(ui, ctx, index, &original);
@@ -303,29 +303,10 @@ impl ZineApp {
         match &mut object.kind {
             ObjectKind::Text {
                 text,
-                color,
-                alignment,
                 runs,
                 box_style,
                 ..
             } => {
-                ui.horizontal(|ui| {
-                    ui.label("Text color");
-                    self.colors
-                        .picker(ui, color, colors::Target::Text(object.id));
-                });
-                ui.horizontal(|ui| {
-                    for (icon, value, label) in [
-                        (Icon::TextAlignLeft, TextAlign::Left, "Align text left"),
-                        (Icon::TextAlignCenter, TextAlign::Center, "Center text"),
-                        (Icon::TextAlignRight, TextAlign::Right, "Align text right"),
-                    ] {
-                        if icon_button(ui, icon, 30., *alignment == value, true, label).clicked() {
-                            *alignment = value;
-                        }
-                    }
-                });
-                ui.separator();
                 ui.strong("Frame appearance");
                 appearance_controls(
                     ui,
